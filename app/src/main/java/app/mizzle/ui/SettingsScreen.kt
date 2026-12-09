@@ -76,7 +76,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit, 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             val result = runCatching {
-                val text = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }
+                val text = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)?.use { readCapped(it) } }
                 Backup.import(ctx, text ?: error("Empty file"))
             }
             Toast.makeText(
@@ -202,4 +202,19 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit, 
         )
         Spacer(Modifier.height(32.dp))
     }
+}
+
+/** Reads a backup file, refusing anything implausibly large (a real one is a few KB). */
+private fun readCapped(input: java.io.InputStream): String {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        total += n
+        require(total <= 1_000_000) { "That file is too big to be a Mizzle backup." }
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray().decodeToString()
 }

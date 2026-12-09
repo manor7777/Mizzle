@@ -25,10 +25,15 @@ import app.mizzle.data.Locator
 import app.mizzle.data.Settings
 import app.mizzle.data.WeatherBundle
 import app.mizzle.data.WeatherRepository
+import app.mizzle.data.attempt
+import kotlin.coroutines.coroutineContext
+import kotlin.math.abs
 import app.mizzle.data.editPrefs
 import app.mizzle.data.settings
 import app.mizzle.data.settingsFlow
 import app.mizzle.widget.WidgetUpdater
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,6 +88,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val transientError: StateFlow<String?> = _transientError.asStateFlow()
 
     private var lastLoaded = 0L
+    private var refreshJob: Job? = null
 
     fun refreshIfStale() {
         if (System.currentTimeMillis() - lastLoaded > 10 * 60_000L && !_refreshing.value) refresh()
@@ -90,7 +96,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh(force: Boolean = false) {
         if (_refreshing.value) return
-        viewModelScope.launch {
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             _refreshing.value = true
             _transientError.value = null
             try {
@@ -101,7 +107,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val cl = cp?.lat ?: s.lat
                     val cn = cp?.lon ?: s.lon
                     if (cl != null && cn != null) {
-                        runCatching { WeatherRepository.load(cl, cn, s.tomorrowKey, cacheOnly = true) }
+                        attempt { WeatherRepository.load(cl, cn, s.tomorrowKey, cacheOnly = true) }
                             .getOrNull()?.let { _state.value = UiState.Ready(it) }
                     }
                 }
@@ -120,12 +126,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val lo = loc.longitude
                     lat = la
                     lon = lo
-                    val (place, area) = Locator.placeName(ctx, la, lo)
-                    ctx.editPrefs {
-                        it[Keys.LAT] = la
-                        it[Keys.LON] = lo
-                        if (place != null) it[Keys.PLACE] = place
-                        if (area != null) it[Keys.AREA] = area
+                    // Only look the address up again if we've actually moved (~1 km).
+                    val moved = s.lat == null || s.lon == null || s.place == null ||
+                        abs(s.lat - la) > 0.01 || abs(s.lon - lo) > 0.01
+                    if (moved) {
+                        val (place, area) = Locator.placeName(ctx, la, lo)
+                        ctx.editPrefs {
+                            it[Keys.LAT] = la
+                            it[Keys.LON] = lo
+                            if (place != null) it[Keys.PLACE] = place
+                            if (area != null) it[Keys.AREA] = area
+                        }
                     }
                 }
                 _fallbackLocation.value = lat == null || lon == null
@@ -133,13 +144,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = UiState.Ready(bundle)
                 lastLoaded = System.currentTimeMillis()
                 WidgetUpdater.update(ctx, bundle, ctx.settings())
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val msg = "Couldn't reach the weather. Check your connection and pull to refresh."
                 if (_state.value is UiState.Ready) _transientError.value = msg else _state.value = UiState.Error(msg)
             } finally {
-                _refreshing.value = false
+                // A newer refresh may have taken over; only the current one clears the flag.
+                if (refreshJob === coroutineContext[Job]) _refreshing.value = false
             }
         }
+        refreshJob = job
+        job.start()
     }
 
     /** The Easter egg. Returns the new state. */
@@ -169,13 +185,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         searchJob = viewModelScope.launch {
             delay(350)
             _searching.value = true
-            _results.value = runCatching { PlaceSearch.search(query) }.getOrDefault(emptyList())
+            _results.value = attempt { PlaceSearch.search(query) }.getOrDefault(emptyList())
             _searching.value = false
         }
     }
 
     fun view(place: Place?) {
         _viewing.value = place
+        // Drop any refresh still running for the previous place.
+        refreshJob?.cancel()
+        _refreshing.value = false
         if (place != null) viewModelScope.launch { ctx.addRecentPlace(place, recentPlaces.value) }
         _state.value = UiState.Loading
         lastLoaded = 0

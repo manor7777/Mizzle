@@ -58,6 +58,7 @@ private fun MizzleRoot(vm: MainViewModel) {
     val ctx = LocalContext.current
     var screen by rememberSaveable { mutableStateOf("home") }
     var askedOnce by rememberSaveable { mutableStateOf(false) }
+    var askedNotif by rememberSaveable { mutableStateOf(false) }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -76,6 +77,11 @@ private fun MizzleRoot(vm: MainViewModel) {
             askLocation()
         } else {
             vm.refresh()
+            // Location was granted earlier (or this is a re-launch): still ask once for notifications.
+            if (Build.VERSION.SDK_INT >= 33 && !Notifier.canNotify(ctx) && !askedNotif) {
+                askedNotif = true
+                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshIfStale() }

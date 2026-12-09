@@ -18,6 +18,9 @@ import app.mizzle.widget.WidgetConfig
 import app.mizzle.widget.WidgetData
 import app.mizzle.widget.WidgetRefresher
 import app.mizzle.widget.widgetData
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import app.mizzle.data.attempt
 import java.util.concurrent.TimeUnit
 
 /**
@@ -25,7 +28,9 @@ import java.util.concurrent.TimeUnit
  * Also runs on demand when a widget is tapped in "refresh only" mode.
  */
 class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = lock.withLock { run() }
+
+    private suspend fun run(): Result {
         val ctx = applicationContext
         try {
             val s = ctx.settings()
@@ -35,7 +40,7 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             val fresh = ArrayList<WidgetData>()
 
             if (lat != null && lon != null) {
-                val bundle = runCatching { WeatherRepository.load(lat, lon, s.tomorrowKey) }.getOrNull()
+                val bundle = attempt { WeatherRepository.load(lat, lon, s.tomorrowKey) }.getOrNull()
                 if (bundle != null) {
                     WidgetRefresher.cacheHome(ctx, bundle, s)
                     ctx.widgetData(WidgetConfig.HOME)?.let { fresh += it }
@@ -54,6 +59,9 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     }
 
     companion object {
+        /** The periodic, "soon" and "tap" jobs share alert history, so they must not overlap. */
+        private val lock = Mutex()
+
         fun schedule(ctx: Context) {
             val req = PeriodicWorkRequestBuilder<AlertWorker>(15, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

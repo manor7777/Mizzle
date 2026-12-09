@@ -23,6 +23,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -138,15 +141,21 @@ fun RadarScreen(lat: Double, lon: Double, onBack: () -> Unit) {
         mapView.invalidate()
     }
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(playing, frames) {
-        while (playing && frames.isNotEmpty()) {
-            delay(if (index == frames.lastIndex) 1600 else 600)
-            index = (index + 1) % frames.size
+        // Only animate while the screen is actually visible.
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (playing && frames.isNotEmpty()) {
+                delay(if (index == frames.lastIndex) 1600 else 600)
+                index = (index + 1) % frames.size
+            }
         }
     }
 
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { mapView.onResume() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { mapView.onPause() }
+
     DisposableEffect(Unit) {
-        mapView.onResume()
         onDispose {
             mapView.onPause()
             mapView.onDetach()

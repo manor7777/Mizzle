@@ -31,7 +31,7 @@ object OpenMeteo {
         val base = "$BASE?latitude=${coord(lat)}&longitude=${coord(lon)}" +
             "&minutely_15=precipitation,snowfall,temperature_2m" +
             "&past_minutely_15=1&forecast_minutely_15=25&timezone=auto&timeformat=unixtime"
-        val ukmo = runCatching { parseNowcast(JSONObject(Http.get("$base&models=ukmo_seamless", 5 * 60_000L)), "Met Office UKV via Open-Meteo") }
+        val ukmo = attempt { parseNowcast(JSONObject(Http.get("$base&models=ukmo_seamless", 5 * 60_000L)), "Met Office UKV via Open-Meteo") }
             .getOrNull()
         if (ukmo != null && ukmo.points.isNotEmpty()) return ukmo
         return parseNowcast(JSONObject(Http.get(base, 5 * 60_000L)), "Open-Meteo")

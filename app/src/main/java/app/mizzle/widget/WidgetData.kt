@@ -7,8 +7,9 @@ import app.mizzle.data.Moods
 import app.mizzle.data.Rain
 import app.mizzle.data.RainState
 import app.mizzle.data.WeatherBundle
-import app.mizzle.data.editPrefs
-import app.mizzle.data.prefs
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -111,6 +112,12 @@ data class WidgetData(
 
 private fun dataKey(location: String) = stringPreferencesKey("w_data_$location")
 
-suspend fun Context.widgetData(location: String): WidgetData? = prefs()[dataKey(location)]?.let { WidgetData.fromJson(it) }
+/** Widget caches are rewritten every few minutes, so they live apart from the settings store. */
+private val Context.widgetStore by preferencesDataStore("mizzle_widgets")
 
-suspend fun Context.saveWidgetData(location: String, d: WidgetData) = editPrefs { it[dataKey(location)] = d.toJson() }
+suspend fun Context.widgetData(location: String): WidgetData? =
+    widgetStore.data.first()[dataKey(location)]?.let { WidgetData.fromJson(it) }
+
+suspend fun Context.saveWidgetData(location: String, d: WidgetData) {
+    widgetStore.edit { it[dataKey(location)] = d.toJson() }
+}

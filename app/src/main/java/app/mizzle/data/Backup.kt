@@ -17,7 +17,16 @@ import org.json.JSONObject
  * as a JSON file. Leaves out alert history and the widget's cached text.
  */
 object Backup {
-    private val skipPrefixes = listOf("fired_", "seen_warnings", "w_")
+    private val skipPrefixes = listOf("fired_", "seen_warnings", "w_", "wcfg_")
+
+    /** Keys the app reads with a fixed type; a backup holding another type would crash every screen. */
+    private val expected = mapOf(
+        "tomorrow_key" to "s", "unlocked" to "b", "alerts" to "b", "lat" to "d", "lon" to "d",
+        "place" to "s", "area" to "s", "rules_v1" to "s", "custom_rules_v1" to "s",
+        "recent_places_v1" to "s", "saved_places_v1" to "s",
+        "ap_theme" to "s", "ap_accent" to "s", "ap_size" to "s", "ap_font" to "s", "ap_sections" to "s",
+        "ap_subtitle" to "b", "ap_compact" to "b", "ap_rain_min" to "i", "ap_hours" to "i",
+    )
 
     private fun skip(name: String) = skipPrefixes.any { name.startsWith(it) }
 
@@ -55,8 +64,10 @@ object Backup {
         ctx.dataStore.edit { m ->
             data.keys().forEach { name ->
                 if (skip(name)) return@forEach
-                val e = data.getJSONObject(name)
-                when (e.getString("t")) {
+                val e = data.optJSONObject(name) ?: return@forEach
+                val type = e.optString("t")
+                if (expected[name]?.let { it != type } == true) return@forEach
+                when (type) {
                     "s" -> m[stringPreferencesKey(name)] = e.getString("v")
                     "b" -> m[booleanPreferencesKey(name)] = e.getBoolean("v")
                     "i" -> m[intPreferencesKey(name)] = e.getInt("v")

@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,6 +96,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
+private val hourOnly = DateTimeFormatter.ofPattern("HH")
 
 fun accentText(s: String, accent: Color): AnnotatedString = buildAnnotatedString {
     s.split("*").forEachIndexed { i, part ->
@@ -193,7 +195,13 @@ private fun Content(
 ) {
     val ctx = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    val now = System.currentTimeMillis()
+    // Tick once a minute so rain countdowns and the headline stay current while the app is open.
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            value = System.currentTimeMillis()
+        }
+    }
     val zone = ZoneOffset.ofTotalSeconds(b.forecast.utcOffsetSeconds)
     val c = b.forecast.current
     val rain = Rain.summarise(b.nowcast, now)
@@ -523,7 +531,7 @@ private fun HourlyRow(hours: List<Hour>, zone: ZoneOffset, bg: Color) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         items(hours) { h ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(Instant.ofEpochMilli(h.timeMillis).atOffset(zone).format(DateTimeFormatter.ofPattern("HH")), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(Instant.ofEpochMilli(h.timeMillis).atOffset(zone).format(hourOnly), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(4.dp))
                 WeatherIcon(glyphFor(h.code, h.isDay), fg, bg, Modifier.size(30.dp))
                 Spacer(Modifier.height(4.dp))
