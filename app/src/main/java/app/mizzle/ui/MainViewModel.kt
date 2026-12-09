@@ -125,7 +125,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val on = !(settings.value?.sweary ?: false)
         viewModelScope.launch {
             ctx.editPrefs { it[Keys.SWEARY] = on }
-            (state.value as? UiState.Ready)?.let { WidgetUpdater.update(ctx, it.bundle, ctx.settings()) }
+            // Only refresh the widget from home weather, not a searched place.
+            if (_viewing.value == null) {
+                (state.value as? UiState.Ready)?.let { WidgetUpdater.update(ctx, it.bundle, ctx.settings()) }
+            }
         }
         return on
     }
