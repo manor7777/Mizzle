@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.mizzle.data.Locator
 import app.mizzle.data.WeatherRepository
+import app.mizzle.data.alertConfig
 import app.mizzle.data.settings
 import app.mizzle.widget.WidgetUpdater
 import java.util.concurrent.TimeUnit
@@ -25,7 +26,7 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val bundle = runCatching { WeatherRepository.load(lat, lon, s.tomorrowKey) }
             .getOrElse { return if (runAttemptCount < 2) Result.retry() else Result.success() }
         WidgetUpdater.update(ctx, bundle, s)
-        if (s.alerts) Alerts.evaluate(ctx, bundle, s)
+        if (s.alerts) Alerts.evaluate(ctx, bundle, s, ctx.alertConfig())
         return Result.success()
     }
 

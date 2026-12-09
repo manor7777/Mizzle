@@ -21,7 +21,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.mizzle.data.Locator
+import app.mizzle.ui.AlertsScreen
 import app.mizzle.ui.HomeScreen
+import app.mizzle.ui.SearchScreen
 import app.mizzle.ui.MainViewModel
 import app.mizzle.ui.MizzleTheme
 import app.mizzle.ui.RadarScreen
@@ -63,19 +65,23 @@ private fun MizzleRoot(vm: MainViewModel = viewModel()) {
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshIfStale() }
 
-    BackHandler(enabled = screen != "home") { screen = "home" }
+    BackHandler(enabled = screen != "home") { screen = if (screen == "alerts") "settings" else "home" }
 
     when (screen) {
-        "settings" -> SettingsScreen(vm) { screen = "home" }
+        "settings" -> SettingsScreen(vm, onBack = { screen = "home" }, onAlerts = { screen = "alerts" })
+        "alerts" -> AlertsScreen(vm) { screen = "settings" }
+        "search" -> SearchScreen(vm) { screen = "home" }
         "radar" -> {
             val s by vm.settings.collectAsStateWithLifecycle()
-            RadarScreen(s?.lat ?: 51.5074, s?.lon ?: -0.1278) { screen = "home" }
+            val v by vm.viewing.collectAsStateWithLifecycle()
+            RadarScreen(v?.lat ?: s?.lat ?: 51.5074, v?.lon ?: s?.lon ?: -0.1278) { screen = "home" }
         }
         else -> HomeScreen(
             vm = vm,
             onSettings = { screen = "settings" },
             onRadar = { screen = "radar" },
             onAskLocation = askLocation,
+            onSearch = { screen = "search" },
         )
     }
 }

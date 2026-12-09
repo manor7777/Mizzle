@@ -36,6 +36,10 @@ data class Hour(
     val windMph: Double,
     val gustMph: Double,
     val isDay: Boolean,
+    val feelsLikeC: Double = tempC,
+    val uv: Double = 0.0,
+    val snowCm: Double = 0.0,
+    val humidity: Int = 0,
 )
 
 data class Day(
@@ -46,6 +50,8 @@ data class Day(
     val precipProbability: Int?,
     val precipMm: Double,
     val uvMax: Double?,
+    val snowCm: Double = 0.0,
+    val gustMaxMph: Double = 0.0,
 )
 
 enum class WarningLevel { YELLOW, AMBER, RED }
@@ -65,9 +71,26 @@ data class Forecast(
     val utcOffsetSeconds: Int,
 )
 
+/** European Air Quality Index (0-20 good, 20-40 fair, 40-60 moderate, 60-80 poor, 80-100 very poor, 100+ extremely poor). */
+data class AirQuality(
+    val current: Int?,
+    /** (epoch millis, EAQI) for the coming hours. */
+    val hourly: List<Pair<Long, Int>>,
+)
+
 data class WeatherBundle(
     val forecast: Forecast,
     val nowcast: Nowcast?,
     val warnings: List<Warning>,
     val fetchedAtMillis: Long,
+    val air: AirQuality? = null,
 )
+
+fun aqiLabel(v: Int): String = when {
+    v < 20 -> "good"
+    v < 40 -> "fair"
+    v < 60 -> "moderate"
+    v < 80 -> "poor"
+    v < 100 -> "very poor"
+    else -> "extremely poor"
+}

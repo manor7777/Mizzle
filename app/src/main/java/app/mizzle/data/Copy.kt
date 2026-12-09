@@ -198,20 +198,40 @@ object Copy {
     fun plain(s: String) = s.replace("*", "")
 
     // ---------- Alerts ----------
+    // Placeholders are filled from the vars map: {m} {time} {i} {t} {g} {max} {min} {summary} {p}
+    // {day} {n} {uv} {aqi} {label} {cm} {name} {detail} {title} {body}
 
-    enum class AlertKind { RAIN, SNOW, HEAT, FROST, WIND, WARNING, TEST }
+    enum class AlertKind {
+        DAILY, RAIN, SNOW, THUNDER, UMBRELLA, FROST, FREEZING_DAY, WIND, HOT_DAY, HEATWAVE,
+        SUNSCREEN, AIR, SNOW_DAY, WARNING, CUSTOM, TEST
+    }
 
     private val alertClean: Map<AlertKind, List<Line>> = mapOf(
+        AlertKind.DAILY to listOf(l("Today: {max}° / {min}°", "{summary}")),
         AlertKind.RAIN to listOf(l("Rain in {m} min", "{i} rain from about {time}.")),
         AlertKind.SNOW to listOf(l("Snow in {m} min", "Snow from about {time}.")),
-        AlertKind.HEAT to listOf(l("Hot one today: {t}°", "Sun cream and water.")),
+        AlertKind.THUNDER to listOf(l("Thunderstorms nearby", "Storms possible around {time}. Stay off the golf course.")),
+        AlertKind.UMBRELLA to listOf(l("Take an umbrella", "{p}% chance of rain today, most likely around {time}.")),
         AlertKind.FROST to listOf(l("Frost tonight: {t}°", "The car will need scraping.")),
-        AlertKind.WIND to listOf(l("Gusts up to {g} mph", "Bring the bins in.")),
+        AlertKind.FREEZING_DAY to listOf(l("Freezing all day: {t}°", "It won't get above freezing. Layers.")),
+        AlertKind.WIND to listOf(l("Gusts up to {g} mph", "Around {time}. Bring the bins in.")),
+        AlertKind.HOT_DAY to listOf(l("Hot one today: {t}°", "Sun cream and water.")),
+        AlertKind.HEATWAVE to listOf(l("Heatwave from {day}", "{n} days in a row at {t}° or more. Fans at the ready.")),
+        AlertKind.SUNSCREEN to listOf(l("UV {uv} today", "Sun cream on, especially around {time}.")),
+        AlertKind.AIR to listOf(l("Air quality: {label}", "AQI {aqi} around {time}. Take it easy outdoors if you're sensitive.")),
+        AlertKind.SNOW_DAY to listOf(l("Snow tomorrow: {cm} cm", "Might settle. Check before travelling.")),
         AlertKind.WARNING to listOf(l("{title}", "{body}")),
+        AlertKind.CUSTOM to listOf(l("{name}", "{detail}")),
         AlertKind.TEST to listOf(l("Mizzle alerts are on", "You'll hear from me when the weather does something.")),
     )
 
     private val alertSweary: Map<AlertKind, List<Line>> = mapOf(
+        AlertKind.DAILY to listOf(
+            l("Morning. Today's shite: {max}° / {min}°", "{summary}"),
+            l("Rise and fucking shine: {max}° today", "{summary}"),
+            l("Here's your bloody forecast: {max}° / {min}°", "{summary}"),
+            l("Today: {max}° / {min}°", "{summary}"),
+        ),
         AlertKind.RAIN to listOf(
             l("Rain in {m} min. Get the washing in.", "{i} rain from about {time}. Move your arse."),
             l("It's about to piss down", "{i} rain in {m} min, from about {time}."),
@@ -221,28 +241,61 @@ object Copy {
             l("Fucking snow in {m} min", "From about {time}. Britain's about to shit itself."),
             l("Snow incoming. Oh, bollocks.", "Starting around {time}."),
         ),
-        AlertKind.HEAT to listOf(
-            l("It's going to be hot as fucking shit: {t}°", "Britain isn't built for this. Drink water."),
-            l("{t}° today. Fuck me.", "Sun cream, you pasty bastard."),
+        AlertKind.THUNDER to listOf(
+            l("Thunder incoming. Shit the bed.", "Storms around {time}. Unplug the telly."),
+            l("Zeus is about to kick off", "Thunderstorms around {time}."),
+        ),
+        AlertKind.UMBRELLA to listOf(
+            l("Take a fucking umbrella", "{p}% chance of rain, around {time}. You've been told."),
+            l("Brolly. Now. Don't argue.", "{p}% chance it pisses down around {time}."),
         ),
         AlertKind.FROST to listOf(
             l("Fucking Baltic tonight: {t}°", "Scraper. Gloves. Swearing."),
             l("{t}° tonight. Freeze your bollocks off.", "The car will need scraping."),
         ),
+        AlertKind.FREEZING_DAY to listOf(
+            l("{t}° all day. Absolutely fucking Baltic.", "It won't get above freezing. Wear everything."),
+            l("Freezing all bastard day: {t}°", "Layers, you soft sod."),
+        ),
         AlertKind.WIND to listOf(
-            l("Windy as fuck: {g} mph gusts", "Bring the bins in before they leave home."),
-            l("Blowing a fucking gale: {g} mph", "Umbrella's a write-off."),
+            l("Windy as fuck: {g} mph gusts", "Around {time}. Bring the bins in before they leave home."),
+            l("Blowing a fucking gale: {g} mph", "Around {time}. Umbrella's a write-off."),
+        ),
+        AlertKind.HOT_DAY to listOf(
+            l("It's going to be hot as fucking shit: {t}°", "Britain isn't built for this. Drink water."),
+            l("{t}° today. Fuck me.", "Sun cream, you pasty bastard."),
+        ),
+        AlertKind.HEATWAVE to listOf(
+            l("Heatwave from {day}. Fuck me.", "{n} days at {t}°+. Britain is not ready."),
+            l("Incoming heatwave bollocks from {day}", "{n} days of {t}°+. Hide the pasty bits."),
+        ),
+        AlertKind.SUNSCREEN to listOf(
+            l("UV {uv}. Sun cream, you pasty bastard.", "Peaks around {time}. Don't be a lobster."),
+            l("UV {uv} today. Fucking slap it on.", "Worst around {time}."),
+        ),
+        AlertKind.AIR to listOf(
+            l("The air's a bit shit today", "AQI {aqi} ({label}) around {time}. Maybe skip the run."),
+            l("Air quality: fucking {label}", "AQI {aqi} around {time}."),
+        ),
+        AlertKind.SNOW_DAY to listOf(
+            l("Fucking snow tomorrow: {cm} cm", "The whole country is going to grind to a halt."),
+            l("Snow day tomorrow, {cm} cm. Britain's fucked.", "Find the sledge. Forget the trains."),
         ),
         AlertKind.WARNING to listOf(
             l("Heads up, shit's going down: {title}", "{body}"),
             l("Oh, for fuck's sake: {title}", "{body}"),
+        ),
+        AlertKind.CUSTOM to listOf(
+            l("{name}. Fucking hell.", "{detail}"),
+            l("Oi! {name}", "{detail}"),
+            l("{name}", "{detail}"),
         ),
         AlertKind.TEST to listOf(l("Mizzle alerts are fucking on", "I'll shout when the sky does something stupid.")),
     )
 
     fun alert(kind: AlertKind, sweary: Boolean, vars: Map<String, String>, nowMillis: Long): Line {
         val pool = (if (sweary) alertSweary[kind] else alertClean[kind]) ?: alertClean.getValue(kind)
-        val line = pool[Random(nowMillis / 60_000L).nextInt(pool.size)]
+        val line = pool[Random(nowMillis / 60_000L + kind.ordinal).nextInt(pool.size)]
         fun sub(s: String) = vars.entries.fold(s) { acc, (k, v) -> acc.replace("{$k}", v) }
         return Line(sub(line.headline), sub(line.sub))
     }
