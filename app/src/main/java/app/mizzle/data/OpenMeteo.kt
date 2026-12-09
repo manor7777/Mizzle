@@ -24,17 +24,17 @@ object OpenMeteo {
             "precipitation_probability_max,precipitation_sum,uv_index_max,snowfall_sum,wind_gusts_10m_max,sunrise,sunset" +
             "&forecast_hours=48&forecast_days=8&timezone=auto&timeformat=unixtime" +
             "&wind_speed_unit=mph"
-        return parseForecast(JSONObject(Http.get(url)))
+        return parseForecast(JSONObject(Http.get(url, 5 * 60_000L)))
     }
 
     suspend fun nowcast(lat: Double, lon: Double): Nowcast {
         val base = "$BASE?latitude=${coord(lat)}&longitude=${coord(lon)}" +
             "&minutely_15=precipitation,snowfall,temperature_2m" +
             "&past_minutely_15=1&forecast_minutely_15=25&timezone=auto&timeformat=unixtime"
-        val ukmo = runCatching { parseNowcast(JSONObject(Http.get("$base&models=ukmo_seamless")), "Met Office UKV via Open-Meteo") }
+        val ukmo = runCatching { parseNowcast(JSONObject(Http.get("$base&models=ukmo_seamless", 5 * 60_000L)), "Met Office UKV via Open-Meteo") }
             .getOrNull()
         if (ukmo != null && ukmo.points.isNotEmpty()) return ukmo
-        return parseNowcast(JSONObject(Http.get(base)), "Open-Meteo")
+        return parseNowcast(JSONObject(Http.get(base, 5 * 60_000L)), "Open-Meteo")
     }
 
     internal fun parseNowcast(json: JSONObject, source: String): Nowcast {
@@ -119,7 +119,7 @@ object AirQualityApi {
         val url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${String.format(Locale.US, "%.4f", lat)}" +
             "&longitude=${String.format(Locale.US, "%.4f", lon)}&current=european_aqi&hourly=european_aqi" +
             "&forecast_hours=48&timezone=auto&timeformat=unixtime"
-        val json = JSONObject(Http.get(url))
+        val json = JSONObject(Http.get(url, 30 * 60_000L))
         val cur = json.optJSONObject("current")?.let { c -> if (c.isNull("european_aqi")) null else c.optInt("european_aqi") }
         val h = json.optJSONObject("hourly")
         val times = h?.optJSONArray("time")

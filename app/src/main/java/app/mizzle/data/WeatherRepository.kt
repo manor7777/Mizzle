@@ -2,15 +2,28 @@ package app.mizzle.data
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 
 object WeatherRepository {
     /** Fetches everything in parallel. Only the main forecast is required; the rest degrade quietly. */
-    suspend fun load(lat: Double, lon: Double, tomorrowKey: String): WeatherBundle = coroutineScope {
+    suspend fun load(
+        rawLat: Double, rawLon: Double, tomorrowKey: String,
+        force: Boolean = false, cacheOnly: Boolean = false,
+    ): WeatherBundle {
+        // Round to ~1 km so tiny GPS drift reuses the cache instead of hitting the APIs again.
+        val lat = Math.round(rawLat * 100) / 100.0
+        val lon = Math.round(rawLon * 100) / 100.0
+        // A manual refresh accepts cache up to 1 minute old; otherwise the per-API TTLs apply.
+        val policy = HttpPolicy(maxTtlMs = if (force) 60_000L else Long.MAX_VALUE, cacheOnly = cacheOnly)
+        return withContext(policy) { loadInner(lat, lon, tomorrowKey, policy) }
+    }
+
+    private suspend fun loadInner(lat: Double, lon: Double, tomorrowKey: String, policy: HttpPolicy): WeatherBundle = coroutineScope {
         val forecast = async { OpenMeteo.forecast(lat, lon) }
         val nowcast = async { nowcast(lat, lon, tomorrowKey) }
         val warnings = async { runCatching { Warnings.fetch() }.getOrDefault(emptyList()) }
         val air = async { runCatching { AirQualityApi.fetch(lat, lon) }.getOrNull() }
-        WeatherBundle(forecast.await(), nowcast.await(), warnings.await(), System.currentTimeMillis(), air.await())
+        WeatherBundle(forecast.await(), nowcast.await(), warnings.await(), policy.staleSince.get().takeIf { it > 0 } ?: System.currentTimeMillis(), air.await())
     }
 
     /**

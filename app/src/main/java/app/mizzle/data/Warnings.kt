@@ -8,7 +8,7 @@ import java.io.StringReader
 object Warnings {
     private const val UK_FEED = "https://www.metoffice.gov.uk/public/data/PWSCache/WarningsRSS/Region/UK"
 
-    suspend fun fetch(): List<Warning> = parse(Http.get(UK_FEED))
+    suspend fun fetch(): List<Warning> = parse(Http.get(UK_FEED, 15 * 60_000L))
 
     internal fun parse(xml: String): List<Warning> {
         val parser = Xml.newPullParser()

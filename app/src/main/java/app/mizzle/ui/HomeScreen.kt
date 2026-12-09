@@ -121,7 +121,7 @@ fun HomeScreen(
 
     PullToRefreshBox(
         isRefreshing = refreshing,
-        onRefresh = { vm.refresh() },
+        onRefresh = { vm.refresh(force = true) },
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
     ) {
         when (val s = state) {

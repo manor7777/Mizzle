@@ -11,7 +11,7 @@ object Tomorrow {
         val loc = String.format(Locale.US, "%.4f,%.4f", lat, lon)
         val url = "https://api.tomorrow.io/v4/weather/forecast?location=$loc" +
             "&timesteps=1m&units=metric&apikey=${URLEncoder.encode(apiKey.trim(), "UTF-8")}"
-        return parse(JSONObject(Http.get(url)))
+        return parse(JSONObject(Http.get(url, 5 * 60_000L)))
     }
 
     internal fun parse(json: JSONObject): Nowcast {

@@ -39,7 +39,7 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 if (bundle != null) {
                     WidgetRefresher.cacheHome(ctx, bundle, s)
                     ctx.widgetData(WidgetConfig.HOME)?.let { fresh += it }
-                    if (s.alerts) Alerts.evaluate(ctx, bundle, s, ctx.alertConfig())
+                    if (s.alerts && System.currentTimeMillis() - bundle.fetchedAtMillis < 30 * 60_000L) Alerts.evaluate(ctx, bundle, s, ctx.alertConfig())
                 } else if (runAttemptCount < 2) {
                     return Result.retry()
                 }

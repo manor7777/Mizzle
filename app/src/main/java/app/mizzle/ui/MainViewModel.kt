@@ -88,17 +88,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (System.currentTimeMillis() - lastLoaded > 10 * 60_000L && !_refreshing.value) refresh()
     }
 
-    fun refresh() {
+    fun refresh(force: Boolean = false) {
         if (_refreshing.value) return
         viewModelScope.launch {
             _refreshing.value = true
             _transientError.value = null
             try {
                 val s = ctx.settings()
+                // Show the last known weather straight away while the fresh load runs.
+                if (_state.value !is UiState.Ready) {
+                    val cp = _viewing.value
+                    val cl = cp?.lat ?: s.lat
+                    val cn = cp?.lon ?: s.lon
+                    if (cl != null && cn != null) {
+                        runCatching { WeatherRepository.load(cl, cn, s.tomorrowKey, cacheOnly = true) }
+                            .getOrNull()?.let { _state.value = UiState.Ready(it) }
+                    }
+                }
                 val viewingPlace = _viewing.value
                 if (viewingPlace != null) {
                     _fallbackLocation.value = false
-                    _state.value = UiState.Ready(WeatherRepository.load(viewingPlace.lat, viewingPlace.lon, s.tomorrowKey))
+                    _state.value = UiState.Ready(WeatherRepository.load(viewingPlace.lat, viewingPlace.lon, s.tomorrowKey, force))
                     lastLoaded = System.currentTimeMillis()
                     return@launch
                 }
@@ -119,7 +129,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 _fallbackLocation.value = lat == null || lon == null
-                val bundle = WeatherRepository.load(lat ?: 51.5074, lon ?: -0.1278, s.tomorrowKey)
+                val bundle = WeatherRepository.load(lat ?: 51.5074, lon ?: -0.1278, s.tomorrowKey, force)
                 _state.value = UiState.Ready(bundle)
                 lastLoaded = System.currentTimeMillis()
                 WidgetUpdater.update(ctx, bundle, ctx.settings())
