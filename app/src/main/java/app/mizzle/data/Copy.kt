@@ -300,7 +300,7 @@ object Copy {
 
     enum class AlertKind {
         DAILY, RAIN, SNOW, THUNDER, UMBRELLA, FROST, FREEZING_DAY, WIND, HOT_DAY, HEATWAVE,
-        SUNSCREEN, AIR, SNOW_DAY, WARNING, CUSTOM, TEST
+        SUNSCREEN, AIR, SNOW_DAY, WARNING, CUSTOM, TEST, RAIN_STOP, POLLEN
     }
 
     private val alertClean: Map<AlertKind, List<Line>> = mapOf(
@@ -318,6 +318,14 @@ object Copy {
         AlertKind.AIR to listOf(l("Air quality: {label}", "AQI {aqi} around {time}. Take it easy outdoors if you're sensitive.")),
         AlertKind.SNOW_DAY to listOf(l("Snow tomorrow: {cm} cm", "Might settle. Check before travelling.")),
         AlertKind.WARNING to listOf(l("{title}", "{body}")),
+        AlertKind.RAIN_STOP to listOf(
+            l("Rain stops in {m} min", "Should be dry from about {time}."),
+            l("Dry soon", "The rain should ease off around {time}."),
+        ),
+        AlertKind.POLLEN to listOf(
+            l("Pollen: {level}", "{type} pollen is {level} around {time}. Antihistamines, maybe."),
+            l("Hay fever alert", "{level} {type} pollen today."),
+        ),
         AlertKind.CUSTOM to listOf(l("{name}", "{detail}")),
         AlertKind.TEST to listOf(l("Mizzle alerts are on", "You'll hear from me when the weather does something.")),
     )
@@ -382,6 +390,16 @@ object Copy {
         AlertKind.AIR to listOf(
             l("The air's a bit shit today", "AQI {aqi} ({label}) around {time}. Maybe skip the run."),
             l("Air quality: fucking {label}", "AQI {aqi} around {time}."),
+        ),
+        AlertKind.RAIN_STOP to listOf(
+            l("Rain's fucking off in {m} min", "Dry from about {time}. About bloody time."),
+            l("The shitty rain stops in {m} min", "Should be dry by {time}. Don't get excited."),
+            l("Rain buggering off around {time}", "{m} min and it's done. Finally."),
+        ),
+        AlertKind.POLLEN to listOf(
+            l("Pollen's fucking {level}", "{type} pollen around {time}. Your eyes are going to hate you."),
+            l("{level} pollen. Sneeze your tits off.", "{type} pollen today. Tissues, tablets, misery."),
+            l("Hay fever's a right bastard today", "{level} {type} pollen. Brace yourself."),
         ),
         AlertKind.SNOW_DAY to listOf(
             l("Fucking snow tomorrow: {cm} cm", "The whole country is going to grind to a halt."),

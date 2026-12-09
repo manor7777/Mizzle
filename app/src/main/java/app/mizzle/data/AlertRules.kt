@@ -33,6 +33,10 @@ enum class RuleKind(
         "Rain starting soon", "Heads-up before rain or snow starts. Minute-accurate with a Tomorrow.io key.", true, null,
         ThresholdSpec("Warn me up to", "min before", 30.0, 10.0, 60.0, 5.0),
     ),
+    RAIN_STOP(
+        "Rain stopping", "Heads-up when the rain is about to stop.", false, null,
+        ThresholdSpec("Tell me up to", "min before", 15.0, 5.0, 30.0, 5.0),
+    ),
     THUNDER("Thunderstorms", "Storms forecast near you in the next 3 hours.", true, null, null),
     UMBRELLA(
         "Take an umbrella", "Morning nudge when rain is likely during the day.", true, 7 * 60 + 30,
@@ -66,13 +70,34 @@ enum class RuleKind(
         "Poor air quality", "European air quality index (20 fair, 40 moderate, 60 poor, 80 very poor).", false, 8 * 60,
         ThresholdSpec("AQI at least", "", 60.0, 20.0, 100.0, 10.0),
     ),
+    POLLEN(
+        "Pollen", "Hay fever heads-up. Level 1 is moderate, 2 high, 3 very high.", false, 8 * 60,
+        ThresholdSpec("Level at least", "", 2.0, 1.0, 3.0, 1.0),
+    ),
     SNOW_DAY(
         "Snow day", "Evening warning when snow will settle tomorrow.", true, 20 * 60,
         ThresholdSpec("Snow at least", "cm", 1.0, 0.5, 10.0, 0.5),
     ),
 }
 
-data class RuleSetting(val enabled: Boolean, val time: Int?, val threshold: Double?)
+const val ALL_DAYS = 127
+
+/** Days of the week as a bitmask: bit 0 = Monday ... bit 6 = Sunday. */
+fun dayOn(mask: Int, isoDay: Int) = mask and (1 shl (isoDay - 1)) != 0
+
+private val DAY_NAMES = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+fun dayName(i: Int) = DAY_NAMES[i]
+
+/** Null when it runs every day. */
+fun daysLabel(mask: Int): String? = when (mask and ALL_DAYS) {
+    ALL_DAYS -> null
+    31 -> "Weekdays"
+    96 -> "Weekends"
+    0 -> "Never"
+    else -> DAY_NAMES.filterIndexed { i, _ -> mask and (1 shl i) != 0 }.joinToString(", ")
+}
+
+data class RuleSetting(val enabled: Boolean, val time: Int?, val threshold: Double?, val days: Int = ALL_DAYS)
 
 enum class Metric(val label: String, val unit: String) {
     TEMP("Temperature", "°C"),
@@ -117,6 +142,7 @@ data class CustomRule(
     /** Minutes after midnight to check, for TODAY / TOMORROW. */
     val time: Int = 7 * 60 + 30,
     val enabled: Boolean = true,
+    val days: Int = ALL_DAYS,
 )
 
 data class AlertConfig(
@@ -139,6 +165,7 @@ private fun Preferences.toAlertConfig(): AlertConfig {
                 enabled = r.optBoolean("e", k.defaultOn),
                 time = if (r.has("t")) r.getInt("t") else k.defaultTime,
                 threshold = if (r.has("v")) r.getDouble("v") else k.threshold?.default,
+                days = r.optInt("d", ALL_DAYS),
             )
         }
     }
@@ -156,6 +183,7 @@ private fun Preferences.toAlertConfig(): AlertConfig {
                     scope = Scope.valueOf(o.getString("scope")),
                     time = o.optInt("time", 7 * 60 + 30),
                     enabled = o.optBoolean("enabled", true),
+                    days = o.optInt("days", ALL_DAYS),
                 )
             }.getOrNull()
         }
@@ -174,6 +202,7 @@ suspend fun Context.saveRule(kind: RuleKind, setting: RuleSetting) {
             put("e", setting.enabled)
             setting.time?.let { put("t", it) }
             setting.threshold?.let { put("v", it) }
+            if (setting.days != ALL_DAYS) put("d", setting.days)
         })
         p[RULES] = o.toString()
     }
@@ -185,7 +214,7 @@ suspend fun Context.saveCustomRules(rules: List<CustomRule>) {
         a.put(JSONObject().apply {
             put("id", r.id); put("name", r.name); put("metric", r.metric.name)
             put("above", r.above); put("value", r.value); put("scope", r.scope.name)
-            put("time", r.time); put("enabled", r.enabled)
+            put("time", r.time); put("enabled", r.enabled); put("days", r.days)
         })
     }
     editPrefs { it[CUSTOM] = a.toString() }

@@ -85,7 +85,33 @@ data class AirQuality(
     val current: Int?,
     /** (epoch millis, EAQI) for the coming hours. */
     val hourly: List<Pair<Long, Int>>,
+    val pollen: List<PollenHour> = emptyList(),
 )
+
+/** Pollen grains per cubic metre for one hour: grass, tree (alder/birch) and weed (mugwort/ragweed). */
+data class PollenHour(val t: Long, val grass: Double?, val tree: Double?, val weed: Double?)
+
+val POLLEN_LEVELS = listOf("Low", "Moderate", "High", "Very high")
+
+/** Rough UK bands (Met Office style): 0 low, 1 moderate, 2 high, 3 very high. */
+private fun band(v: Double?, cuts: DoubleArray): Int = if (v == null) 0 else cuts.count { v >= it }
+
+data class PollenReading(val level: Int, val type: String) {
+    val label get() = POLLEN_LEVELS[level]
+}
+
+fun PollenHour.reading(): PollenReading {
+    val g = band(grass, doubleArrayOf(30.0, 50.0, 150.0))
+    val t = band(tree, doubleArrayOf(96.0, 207.0, 810.0))
+    val w = band(weed, doubleArrayOf(20.0, 78.0, 267.0))
+    val top = maxOf(g, t, w)
+    val type = when (top) { g -> "grass"; t -> "tree"; else -> "weed" }
+    return PollenReading(top, type)
+}
+
+/** The reading for the hour containing [now], or null when there's no pollen data (e.g. winter). */
+fun AirQuality.pollenNow(now: Long): PollenReading? =
+    pollen.lastOrNull { it.t <= now + 30 * 60_000L }?.takeIf { it.grass != null || it.tree != null || it.weed != null }?.reading()
 
 data class WeatherBundle(
     val forecast: Forecast,

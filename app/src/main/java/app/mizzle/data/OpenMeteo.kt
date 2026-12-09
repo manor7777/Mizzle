@@ -117,7 +117,7 @@ object OpenMeteo {
 object AirQualityApi {
     suspend fun fetch(lat: Double, lon: Double): AirQuality {
         val url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${String.format(Locale.US, "%.4f", lat)}" +
-            "&longitude=${String.format(Locale.US, "%.4f", lon)}&current=european_aqi&hourly=european_aqi" +
+            "&longitude=${String.format(Locale.US, "%.4f", lon)}&current=european_aqi&hourly=european_aqi,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,ragweed_pollen" +
             "&forecast_hours=48&timezone=auto&timeformat=unixtime"
         val json = JSONObject(Http.get(url, 30 * 60_000L))
         val cur = json.optJSONObject("current")?.let { c -> if (c.isNull("european_aqi")) null else c.optInt("european_aqi") }
@@ -127,7 +127,14 @@ object AirQualityApi {
         val hourly = if (times == null) emptyList() else (0 until times.length()).mapNotNull { i ->
             vals.dbl(i)?.let { times.getLong(i) * 1000 to it.toInt() }
         }
-        return AirQuality(cur, hourly)
+        fun arr(n: String) = h?.optJSONArray(n)
+        val alder = arr("alder_pollen"); val birch = arr("birch_pollen"); val grass = arr("grass_pollen")
+        val mug = arr("mugwort_pollen"); val rag = arr("ragweed_pollen")
+        fun mx(a: Double?, b: Double?) = if (a == null) b else if (b == null) a else maxOf(a, b)
+        val pollen = if (times == null) emptyList() else (0 until times.length()).map { i ->
+            PollenHour(times.getLong(i) * 1000, grass.dbl(i), mx(alder.dbl(i), birch.dbl(i)), mx(mug.dbl(i), rag.dbl(i)))
+        }
+        return AirQuality(cur, hourly, pollen)
     }
 }
 
