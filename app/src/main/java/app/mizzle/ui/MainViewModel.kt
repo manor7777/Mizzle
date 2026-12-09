@@ -13,6 +13,8 @@ import app.mizzle.data.RuleSetting
 import app.mizzle.data.addRecentPlace
 import app.mizzle.data.alertConfigFlow
 import app.mizzle.data.recentPlacesFlow
+import app.mizzle.data.savedPlacesFlow
+import app.mizzle.data.toggleSavedPlace
 import app.mizzle.data.removeRecentPlace
 import app.mizzle.data.saveCustomRules
 import app.mizzle.data.saveRule
@@ -45,6 +47,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val settings: StateFlow<Settings?> = ctx.settingsFlow().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val alertConfig: StateFlow<AlertConfig?> = ctx.alertConfigFlow().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val savedPlaces: StateFlow<List<Place>> = ctx.savedPlacesFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val recentPlaces: StateFlow<List<Place>> = ctx.recentPlacesFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** A searched place being viewed, or null for "my location". */
@@ -158,6 +161,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = UiState.Loading
         lastLoaded = 0
         refresh()
+    }
+
+    fun toggleSaved(place: Place) {
+        viewModelScope.launch { ctx.toggleSavedPlace(place, savedPlaces.value) }
     }
 
     fun forgetPlace(place: Place) {
