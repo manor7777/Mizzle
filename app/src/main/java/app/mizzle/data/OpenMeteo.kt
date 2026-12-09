@@ -1,0 +1,110 @@
+package app.mizzle.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+/**
+ * Open-Meteo: free, no key. For the UK the short-range rain uses the Met Office
+ * UKV 2 km model (`ukmo_seamless`) in 15-minute steps, falling back to Open-Meteo's
+ * best-match blend if that model returns nothing.
+ */
+object OpenMeteo {
+    private const val BASE = "https://api.open-meteo.com/v1/forecast"
+
+    private fun coord(v: Double) = String.format(Locale.US, "%.4f", v)
+
+    suspend fun forecast(lat: Double, lon: Double): Forecast {
+        val url = "$BASE?latitude=${coord(lat)}&longitude=${coord(lon)}" +
+            "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m," +
+            "wind_gusts_10m,relative_humidity_2m,is_day" +
+            "&hourly=temperature_2m,weather_code,precipitation_probability,precipitation," +
+            "wind_speed_10m,wind_gusts_10m,is_day" +
+            "&daily=weather_code,temperature_2m_max,temperature_2m_min," +
+            "precipitation_probability_max,precipitation_sum,uv_index_max" +
+            "&forecast_hours=36&forecast_days=8&timezone=auto&timeformat=unixtime" +
+            "&wind_speed_unit=mph"
+        return parseForecast(JSONObject(Http.get(url)))
+    }
+
+    suspend fun nowcast(lat: Double, lon: Double): Nowcast {
+        val base = "$BASE?latitude=${coord(lat)}&longitude=${coord(lon)}" +
+            "&minutely_15=precipitation,snowfall,temperature_2m" +
+            "&past_minutely_15=1&forecast_minutely_15=12&timezone=auto&timeformat=unixtime"
+        val ukmo = runCatching { parseNowcast(JSONObject(Http.get("$base&models=ukmo_seamless")), "Met Office UKV via Open-Meteo") }
+            .getOrNull()
+        if (ukmo != null && ukmo.points.isNotEmpty()) return ukmo
+        return parseNowcast(JSONObject(Http.get(base)), "Open-Meteo")
+    }
+
+    internal fun parseNowcast(json: JSONObject, source: String): Nowcast {
+        val m = json.getJSONObject("minutely_15")
+        val times = m.getJSONArray("time")
+        val precip = m.optJSONArray("precipitation") ?: m.optJSONArray("precipitation_ukmo_seamless")
+        val snow = m.optJSONArray("snowfall") ?: m.optJSONArray("snowfall_ukmo_seamless")
+        val temp = m.optJSONArray("temperature_2m") ?: m.optJSONArray("temperature_2m_ukmo_seamless")
+        val points = ArrayList<NowcastPoint>()
+        for (i in 0 until times.length()) {
+            val mm = precip.dbl(i) ?: continue // model has no data for this slot
+            // Open-Meteo sums are for the preceding 15 minutes.
+            val end = times.getLong(i) * 1000
+            val start = end - 15 * 60_000
+            val snowCm = snow.dbl(i) ?: 0.0
+            val t = temp.dbl(i)
+            val isSnow = mm > 0 && (snowCm > 0.0 || (t != null && t <= 0.5))
+            points += NowcastPoint(start, end, mm * 4.0, isSnow)
+        }
+        return Nowcast(points, source, 15)
+    }
+
+    internal fun parseForecast(json: JSONObject): Forecast {
+        val offset = json.optInt("utc_offset_seconds", 0)
+        val c = json.getJSONObject("current")
+        val current = Current(
+            tempC = c.getDouble("temperature_2m"),
+            feelsLikeC = c.optDouble("apparent_temperature", c.getDouble("temperature_2m")),
+            code = c.optInt("weather_code", 0),
+            windMph = c.optDouble("wind_speed_10m", 0.0),
+            gustMph = c.optDouble("wind_gusts_10m", 0.0),
+            humidity = c.optInt("relative_humidity_2m", 0),
+            isDay = c.optInt("is_day", 1) == 1,
+        )
+
+        val h = json.getJSONObject("hourly")
+        val ht = h.getJSONArray("time")
+        val hours = (0 until ht.length()).map { i ->
+            Hour(
+                timeMillis = ht.getLong(i) * 1000,
+                tempC = h.getJSONArray("temperature_2m").dbl(i) ?: 0.0,
+                code = h.getJSONArray("weather_code").dbl(i)?.toInt() ?: 0,
+                precipProbability = h.optJSONArray("precipitation_probability").dbl(i)?.toInt(),
+                precipMm = h.optJSONArray("precipitation").dbl(i) ?: 0.0,
+                windMph = h.optJSONArray("wind_speed_10m").dbl(i) ?: 0.0,
+                gustMph = h.optJSONArray("wind_gusts_10m").dbl(i) ?: 0.0,
+                isDay = (h.optJSONArray("is_day").dbl(i) ?: 1.0) == 1.0,
+            )
+        }
+
+        val d = json.getJSONObject("daily")
+        val dt = d.getJSONArray("time")
+        val days = (0 until dt.length()).map { i ->
+            Day(
+                dateMillis = dt.getLong(i) * 1000,
+                code = d.getJSONArray("weather_code").dbl(i)?.toInt() ?: 0,
+                maxC = d.getJSONArray("temperature_2m_max").dbl(i) ?: 0.0,
+                minC = d.getJSONArray("temperature_2m_min").dbl(i) ?: 0.0,
+                precipProbability = d.optJSONArray("precipitation_probability_max").dbl(i)?.toInt(),
+                precipMm = d.optJSONArray("precipitation_sum").dbl(i) ?: 0.0,
+                uvMax = d.optJSONArray("uv_index_max").dbl(i),
+            )
+        }
+        return Forecast(current, hours, days, offset)
+    }
+}
+
+/** Null-safe read of a possibly-null number in a JSON array. */
+internal fun JSONArray?.dbl(i: Int): Double? {
+    if (this == null || i >= length() || isNull(i)) return null
+    val v = optDouble(i)
+    return if (v.isNaN()) null else v
+}

@@ -1,0 +1,57 @@
+package app.mizzle.data
+
+import android.util.Xml
+import org.xmlpull.v1.XmlPullParser
+import java.io.StringReader
+
+/** Met Office National Severe Weather Warnings (UK-wide RSS feed). */
+object Warnings {
+    private const val UK_FEED = "https://www.metoffice.gov.uk/public/data/PWSCache/WarningsRSS/Region/UK"
+
+    suspend fun fetch(): List<Warning> = parse(Http.get(UK_FEED))
+
+    internal fun parse(xml: String): List<Warning> {
+        val parser = Xml.newPullParser()
+        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        parser.setInput(StringReader(xml))
+        val out = ArrayList<Warning>()
+        var inItem = false
+        var tag: String? = null
+        var title = ""; var desc = ""; var link = ""; var guid = ""
+        while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+            when (parser.eventType) {
+                XmlPullParser.START_TAG -> {
+                    tag = parser.name
+                    if (tag == "item") { inItem = true; title = ""; desc = ""; link = ""; guid = "" }
+                }
+                XmlPullParser.TEXT, XmlPullParser.CDSECT -> if (inItem) {
+                    val t = parser.text.orEmpty()
+                    when (tag) {
+                        "title" -> title += t
+                        "description" -> desc += t
+                        "link" -> link += t
+                        "guid" -> guid += t
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    if (parser.name == "item") {
+                        inItem = false
+                        val level = when {
+                            title.contains("red", ignoreCase = true) -> WarningLevel.RED
+                            title.contains("amber", ignoreCase = true) -> WarningLevel.AMBER
+                            else -> WarningLevel.YELLOW
+                        }
+                        val id = guid.ifBlank { link.ifBlank { title } }.trim()
+                        out += Warning(id, title.trim(), stripHtml(desc), level, link.trim().ifBlank { null })
+                    }
+                    tag = null
+                }
+            }
+            parser.nextToken()
+        }
+        return out
+    }
+
+    private fun stripHtml(s: String) =
+        s.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+}
