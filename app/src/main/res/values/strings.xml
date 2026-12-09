@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Mizzle</string>
+    <string name="widget_description">What the sky is doing, in big letters.</string>
+</resources>
