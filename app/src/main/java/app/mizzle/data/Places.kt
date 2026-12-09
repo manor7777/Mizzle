@@ -56,3 +56,21 @@ suspend fun Context.addRecentPlace(place: Place, current: List<Place>) {
 suspend fun Context.removeRecentPlace(place: Place, current: List<Place>) {
     editPrefs { it[RECENT] = current.filter { p -> p.key != place.key }.toJson() }
 }
+
+private val SAVED = stringPreferencesKey("saved_places_v1")
+
+/** Bookmarked places, in the order they were saved. */
+fun Context.savedPlacesFlow(): Flow<List<Place>> = dataStore.data.map { p ->
+    runCatching {
+        val a = JSONArray(p[SAVED] ?: "[]")
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            Place(o.getString("n"), o.optString("r"), o.getDouble("lat"), o.getDouble("lon"))
+        }
+    }.getOrDefault(emptyList())
+}
+
+suspend fun Context.toggleSavedPlace(place: Place, current: List<Place>) {
+    val list = if (current.any { it.key == place.key }) current.filter { it.key != place.key } else current + place
+    editPrefs { it[SAVED] = list.toJson() }
+}

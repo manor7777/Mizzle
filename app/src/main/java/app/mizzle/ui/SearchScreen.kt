@@ -19,6 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +50,8 @@ fun SearchScreen(vm: MainViewModel, onDone: () -> Unit) {
     val results by vm.searchResults.collectAsStateWithLifecycle()
     val searching by vm.searching.collectAsStateWithLifecycle()
     val recent by vm.recentPlaces.collectAsStateWithLifecycle()
+    val saved by vm.savedPlaces.collectAsStateWithLifecycle()
+    fun isSaved(p: Place) = saved.any { it.key == p.key }
     val viewing by vm.viewing.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -81,16 +85,20 @@ fun SearchScreen(vm: MainViewModel, onDone: () -> Unit) {
                         onClick = { vm.view(null); onDone() },
                     )
                 }
-                if (recent.isNotEmpty()) {
-                    item {
-                        Text(
-                            "RECENT", fontSize = 12.sp, letterSpacing = 1.2.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp),
-                        )
+                if (saved.isNotEmpty()) {
+                    item { SectionLabel("SAVED") }
+                    items(saved, key = { "s" + it.key }) { p ->
+                        PlaceRow(p.name, p.region, onClick = { vm.view(p); onDone() }, saved = true, onStar = { vm.toggleSaved(p) })
                     }
-                    items(recent, key = { it.key }) { p ->
-                        PlaceRow(p.name, p.region, onClick = { vm.view(p); onDone() }, onRemove = { vm.forgetPlace(p) })
+                }
+                val recentOnly = recent.filter { !isSaved(it) }
+                if (recentOnly.isNotEmpty()) {
+                    item { SectionLabel("RECENT") }
+                    items(recentOnly, key = { "r" + it.key }) { p ->
+                        PlaceRow(
+                            p.name, p.region, onClick = { vm.view(p); onDone() },
+                            saved = false, onStar = { vm.toggleSaved(p) }, onRemove = { vm.forgetPlace(p) },
+                        )
                     }
                 }
             } else {
@@ -98,7 +106,7 @@ fun SearchScreen(vm: MainViewModel, onDone: () -> Unit) {
                     item { Text("Nothing found.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 items(results) { p: Place ->
-                    PlaceRow(p.name, p.region, onClick = { vm.view(p); onDone() })
+                    PlaceRow(p.name, p.region, onClick = { vm.view(p); onDone() }, saved = isSaved(p), onStar = { vm.toggleSaved(p) })
                 }
             }
         }
@@ -111,6 +119,8 @@ private fun PlaceRow(
     subtitle: String,
     icon: Boolean = false,
     onClick: () -> Unit,
+    saved: Boolean = false,
+    onStar: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
 ) {
     Column {
@@ -126,10 +136,28 @@ private fun PlaceRow(
                 Text(title, fontSize = 17.sp)
                 if (subtitle.isNotBlank()) Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (onStar != null) {
+                IconButton(onClick = onStar) {
+                    Icon(
+                        if (saved) Icons.Filled.Star else Icons.Outlined.Star,
+                        contentDescription = if (saved) "Remove bookmark" else "Bookmark",
+                        tint = if (saved) androidx.compose.ui.graphics.Color(0xFFFFB300) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             if (onRemove != null) {
                 IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, contentDescription = "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
         HorizontalDivider()
     }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text, fontSize = 12.sp, letterSpacing = 1.2.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp),
+    )
 }

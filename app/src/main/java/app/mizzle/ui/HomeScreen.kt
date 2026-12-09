@@ -26,10 +26,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -102,6 +106,7 @@ fun HomeScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val viewing by vm.viewing.collectAsStateWithLifecycle()
+    val saved by vm.savedPlaces.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val fallback by vm.fallbackLocation.collectAsStateWithLifecycle()
@@ -138,6 +143,9 @@ fun HomeScreen(
                 viewing = viewing,
                 onSearch = onSearch,
                 onBackHome = { vm.view(null) },
+                saved = saved,
+                onPick = { vm.view(it) },
+                onToggleSave = { vm.toggleSaved(it) },
             )
         }
     }
@@ -163,6 +171,9 @@ private fun Content(
     viewing: app.mizzle.data.Place?,
     onSearch: () -> Unit,
     onBackHome: () -> Unit,
+    saved: List<app.mizzle.data.Place>,
+    onPick: (app.mizzle.data.Place) -> Unit,
+    onToggleSave: (app.mizzle.data.Place) -> Unit,
 ) {
     val ctx = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -214,6 +225,19 @@ private fun Content(
                     },
             )
             Spacer(Modifier.weight(1f))
+            if (viewing != null) {
+                val isSaved = saved.any { it.key == viewing.key }
+                IconButton(onClick = { onToggleSave(viewing) }) {
+                    Icon(
+                        if (isSaved) Icons.Filled.Star else Icons.Outlined.Star,
+                        contentDescription = if (isSaved) "Remove bookmark" else "Bookmark this place",
+                        tint = if (isSaved) Color(0xFFFFB300) else muted,
+                    )
+                }
+                IconButton(onClick = onBackHome) {
+                    Icon(Icons.Filled.Home, contentDescription = "Back to my location", tint = Accents.Rain)
+                }
+            }
             IconButton(onClick = onSearch) {
                 Icon(Icons.Outlined.Search, contentDescription = "Search places", tint = muted)
             }
@@ -236,9 +260,24 @@ private fun Content(
             color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.clickable(onClick = onSearch),
         )
-        if (viewing != null) {
-            TextButton(onClick = onBackHome, contentPadding = PaddingValues(0.dp)) {
-                Text("Viewing ${viewing.name}  ·  back to my location", fontSize = 13.sp)
+        if (saved.isNotEmpty() || viewing != null) {
+            Spacer(Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(
+                        selected = viewing == null,
+                        onClick = onBackHome,
+                        label = { Text("Home") },
+                        leadingIcon = { Icon(Icons.Filled.Home, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    )
+                }
+                items(saved, key = { it.key }) { p ->
+                    FilterChip(
+                        selected = viewing?.key == p.key,
+                        onClick = { onPick(p) },
+                        label = { Text(p.name) },
+                    )
+                }
             }
         }
         Text(
