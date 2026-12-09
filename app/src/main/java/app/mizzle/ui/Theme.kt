@@ -1,6 +1,9 @@
 package app.mizzle.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -46,5 +49,10 @@ fun MizzleTheme(content: @Composable () -> Unit) {
             primary = Accents.Rain,
         )
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialTheme(colorScheme = scheme) {
+        // Surface sets the default text colour, so text is readable in dark mode too.
+        Surface(Modifier.fillMaxSize(), color = scheme.background, contentColor = scheme.onBackground) {
+            content()
+        }
+    }
 }

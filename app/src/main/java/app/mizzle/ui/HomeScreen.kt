@@ -326,33 +326,35 @@ private fun RainCard(nc: Nowcast, r: RainSummary?, now: Long, zone: ZoneOffset) 
     val pts = nc.points.filter { it.endMillis > now }
     Card {
         Text(rainSentence(r, now, zone), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(12.dp))
-        val barColor = if (r?.snow == true) Color(0xFF00B8D9) else Accents.Rain
-        val track = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
-        Canvas(Modifier.fillMaxWidth().height(72.dp)) {
-            if (pts.isEmpty()) return@Canvas
-            val n = pts.size
-            val slot = size.width / n
-            val gap = if (n > 30) slot * 0.15f else slot * 0.2f
-            pts.forEachIndexed { i, p ->
-                // sqrt scale so drizzle is visible but downpours still stand out; 8 mm/h fills the chart.
-                val frac = sqrt(min(p.mmPerHour, 8.0) / 8.0).toFloat()
-                val h = if (p.mmPerHour < Rain.WET) 0f else maxOf(size.height * frac, 4f)
-                drawRoundRect(
-                    barColor,
-                    topLeft = Offset(i * slot + gap / 2, size.height - h),
-                    size = Size(slot - gap, h),
-                    cornerRadius = CornerRadius(3f, 3f),
-                )
+        val anyRain = pts.any { it.mmPerHour >= Rain.WET }
+        if (anyRain) {
+            Spacer(Modifier.height(12.dp))
+            val barColor = if (r?.snow == true) Color(0xFF00B8D9) else Accents.Rain
+            val track = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+            Canvas(Modifier.fillMaxWidth().height(72.dp)) {
+                val n = pts.size
+                val slot = size.width / n
+                val gap = if (n > 30) slot * 0.15f else slot * 0.2f
+                pts.forEachIndexed { i, p ->
+                    // sqrt scale so drizzle is visible but downpours still stand out; 8 mm/h fills the chart.
+                    val frac = sqrt(min(p.mmPerHour, 8.0) / 8.0).toFloat()
+                    val h = if (p.mmPerHour < Rain.WET) 0f else maxOf(size.height * frac, 4f)
+                    drawRoundRect(
+                        barColor,
+                        topLeft = Offset(i * slot + gap / 2, size.height - h),
+                        size = Size(slot - gap, h),
+                        cornerRadius = CornerRadius(3f, 3f),
+                    )
+                }
+                drawLine(track, Offset(0f, size.height), Offset(size.width, size.height), 2f)
             }
-            drawLine(track, Offset(0f, size.height), Offset(size.width, size.height), 2f)
-        }
-        Spacer(Modifier.height(6.dp))
-        val spanMin = pts.lastOrNull()?.let { ((it.endMillis - now) / 60_000).toInt() } ?: 60
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            val labels = if (spanMin <= 75) listOf("Now", "+15", "+30", "+45", "+60")
-            else (0..(spanMin / 60)).map { if (it == 0) "Now" else "+${it}h" }
-            labels.forEach { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Spacer(Modifier.height(6.dp))
+            val spanMin = pts.lastOrNull()?.let { ((it.endMillis - now) / 60_000).toInt() } ?: 60
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                val labels = if (spanMin <= 75) listOf("Now", "+15", "+30", "+45", "+60")
+                else (0..((spanMin + 10) / 60)).map { if (it == 0) "Now" else "+${it}h" }
+                labels.forEach { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text(

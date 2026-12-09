@@ -34,7 +34,8 @@ object Moods {
             c.tempC <= 6 || c.feelsLikeC <= 3 -> Mood.COLD
             c.code <= 2 && c.isDay && c.tempC >= 12 -> Mood.LOVELY
             c.code <= 1 && !c.isDay -> Mood.CLEAR_NIGHT
-            c.code == 3 -> Mood.GREY
+            // Model says rain but the short-range forecast is dry: just call it grey.
+            c.code == 3 || isRain(c.code) || isDrizzle(c.code) || isSnow(c.code) -> Mood.GREY
             else -> Mood.MEH
         }
     }
