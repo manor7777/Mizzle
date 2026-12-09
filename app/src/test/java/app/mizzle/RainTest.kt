@@ -60,4 +60,14 @@ class RainTest {
             assertEquals(line.headline, 0, line.headline.count { it == '*' } % 2)
         }
     }
+
+    @Test fun swearyHeadlinesAlwaysSwear() {
+        val swears = listOf("fuck", "shit", "bollocks", "bastard", "piss", "arse", "bloody", "twat", "sod",
+            "christ", "hell", "dickhead", "balls", "buggery", "bugger", "tit", "git", "shite")
+        for (mood in Mood.values()) for (h in 0L until 72L) {
+            val line = Copy.pick(mood, true, 12, 21.0, 44.0, h * 3_600_000L)
+            val text = line.headline.lowercase()
+            assertTrue("Not sweary enough: ${line.headline}", swears.any { text.contains(it) })
+        }
+    }
 }
