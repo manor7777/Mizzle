@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300" viewBox="0 0 900 300">
+  <rect width="900" height="300" rx="28" fill="#111111"/>
+  <g transform="translate(64,54) scale(0.62)" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="4.5">
+    <path d="M38,62 A10,10 0 0 1 38,42 A16,16 0 0 1 68,40 A11,11 0 0 1 70,62 Z"/>
+    <path d="M44,70 L42,78 M54,70 L52,78 M64,70 L62,78"/>
+  </g>
+  <text x="64" y="180" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="72" font-weight="900" fill="#ffffff" letter-spacing="-2">Rain in <tspan fill="#1E88FF">12</tspan> minutes.</text>
+  <text x="66" y="232" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="24" fill="#9a9a9a">Plenty of time to get the washing in.</text>
+</svg>
