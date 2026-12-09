@@ -11,6 +11,14 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import android.graphics.Bitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import app.mizzle.data.Current
 import app.mizzle.data.Mood
@@ -48,7 +56,21 @@ fun glyphForMood(m: Mood, c: Current): Glyph = when (m) {
 /** Thin line-drawn weather icons. [background] is used to mask shapes behind the cloud. */
 @Composable
 fun WeatherIcon(glyph: Glyph, color: Color, background: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
+    Canvas(modifier) { drawGlyph(glyph, color, background) }
+}
+
+/** Renders a glyph to a bitmap, for home-screen widgets (which can't draw custom shapes). */
+fun glyphBitmap(glyph: Glyph, color: Color, background: Color, px: Int): Bitmap {
+    val img = ImageBitmap(px, px)
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(img), Size(px.toFloat(), px.toFloat())) {
+        drawGlyph(glyph, color, background)
+    }
+    return img.asAndroidBitmap()
+}
+
+/** Thin line-drawn weather icons. [background] masks shapes behind the cloud (transparent clears them). */
+fun DrawScope.drawGlyph(glyph: Glyph, color: Color, background: Color) {
+    run {
         val w = size.minDimension
         val sw = w * 0.045f
         val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -79,7 +101,7 @@ fun WeatherIcon(glyph: Glyph, color: Color, background: Color, modifier: Modifie
             p = Path.combine(PathOperation.Union, p, oval(0.70f, 0.55f, 0.14f))
             val base = Path().apply { addRect(Rect(0.33f * w, (0.5f + dy) * w, 0.70f * w, (0.69f + dy) * w)) }
             p = Path.combine(PathOperation.Union, p, base)
-            drawPath(p, background)
+            if (background.alpha == 0f) drawPath(p, Color.Black, blendMode = BlendMode.Clear) else drawPath(p, background)
             drawPath(p, color, style = stroke)
         }
 
