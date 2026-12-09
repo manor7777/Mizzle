@@ -81,7 +81,7 @@ private fun summary(k: RuleKind, r: RuleSetting): String {
     val parts = mutableListOf<String>()
     r.time?.let { parts += formatTime(it) } ?: parts.add("Whenever it happens")
     val t = k.threshold
-    if (t != null && r.threshold != null) parts += "${t.label.lowercase()} ${formatNumber(r.threshold)}${if (t.unit.isEmpty()) "" else if (t.unit.startsWith("°") || t.unit == "%") t.unit else " " + t.unit}"
+    if (t != null && r.threshold != null) parts += "${t.label.let { l -> if (l.length > 1 && l[1].isUpperCase()) l else l.replaceFirstChar { c -> c.lowercase() } }} ${formatNumber(r.threshold)}${if (t.unit.isEmpty()) "" else if (t.unit.startsWith("°") || t.unit == "%") t.unit else " " + t.unit}"
     return parts.joinToString(" · ")
 }
 
