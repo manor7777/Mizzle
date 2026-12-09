@@ -1,5 +1,6 @@
 package app.mizzle.data
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
@@ -15,14 +16,14 @@ object WeatherRepository {
         val lon = Math.round(rawLon * 100) / 100.0
         // A manual refresh accepts cache up to 1 minute old; otherwise the per-API TTLs apply.
         val policy = HttpPolicy(maxTtlMs = if (force) 60_000L else Long.MAX_VALUE, cacheOnly = cacheOnly)
-        return withContext(policy) { loadInner(lat, lon, tomorrowKey, policy) }
+        return withContext(Dispatchers.Default + policy) { loadInner(lat, lon, tomorrowKey, policy) }
     }
 
     private suspend fun loadInner(lat: Double, lon: Double, tomorrowKey: String, policy: HttpPolicy): WeatherBundle = coroutineScope {
         val forecast = async { OpenMeteo.forecast(lat, lon) }
         val nowcast = async { nowcast(lat, lon, tomorrowKey) }
-        val warnings = async { runCatching { Warnings.fetch() }.getOrDefault(emptyList()) }
-        val air = async { runCatching { AirQualityApi.fetch(lat, lon) }.getOrNull() }
+        val warnings = async { attempt { Warnings.fetch() }.getOrDefault(emptyList()) }
+        val air = async { attempt { AirQualityApi.fetch(lat, lon) }.getOrNull() }
         WeatherBundle(forecast.await(), nowcast.await(), warnings.await(), policy.staleSince.get().takeIf { it > 0 } ?: System.currentTimeMillis(), air.await())
     }
 
@@ -31,8 +32,8 @@ object WeatherRepository {
      * 15-minute data carries on after that, out to about 6 hours.
      */
     private suspend fun nowcast(lat: Double, lon: Double, key: String): Nowcast? = coroutineScope {
-        val om = async { runCatching { OpenMeteo.nowcast(lat, lon) }.getOrNull() }
-        val tm = if (key.isNotBlank()) async { runCatching { Tomorrow.nowcast(lat, lon, key) }.getOrNull() } else null
+        val om = async { attempt { OpenMeteo.nowcast(lat, lon) }.getOrNull() }
+        val tm = if (key.isNotBlank()) async { attempt { Tomorrow.nowcast(lat, lon, key) }.getOrNull() } else null
         val t = tm?.await()
         val o = om.await()
         when {

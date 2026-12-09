@@ -24,7 +24,7 @@ object Locator {
     suspend fun current(ctx: Context): Location? {
         if (!hasPermission(ctx)) return null
         val client = LocationServices.getFusedLocationProviderClient(ctx)
-        val fresh = runCatching {
+        val fresh = attempt {
             withTimeoutOrNull(10_000) {
                 client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null).await()
             }
@@ -35,7 +35,7 @@ object Locator {
     @SuppressLint("MissingPermission")
     suspend fun lastKnown(ctx: Context): Location? {
         if (!hasPermission(ctx)) return null
-        return runCatching { LocationServices.getFusedLocationProviderClient(ctx).lastLocation.await() }.getOrNull()
+        return attempt { LocationServices.getFusedLocationProviderClient(ctx).lastLocation.await() }.getOrNull()
     }
 
     /** Returns (place name, wider area such as the county) or nulls. */

@@ -7,6 +7,10 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.updateAll
 import androidx.work.Constraints
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import app.mizzle.data.attempt
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
@@ -21,7 +25,7 @@ import app.mizzle.work.AlertWorker
 import java.util.concurrent.TimeUnit
 
 object WidgetRefresher {
-    suspend fun widgetIds(ctx: Context): List<Int> = runCatching {
+    suspend fun widgetIds(ctx: Context): List<Int> = attempt {
         val mgr = GlanceAppWidgetManager(ctx)
         mgr.getGlanceIds(MizzleWidget::class.java).map { mgr.getAppWidgetId(it) }
     }.getOrDefault(emptyList())
@@ -35,15 +39,19 @@ object WidgetRefresher {
     /** Fetch weather for every saved place that a widget is showing. */
     suspend fun refreshPlaces(ctx: Context, s: Settings): List<WidgetData> {
         val places = widgetIds(ctx).mapNotNull { ctx.widgetConfig(it).place }.distinctBy { it.key }
-        return places.mapNotNull { p ->
-            runCatching { WeatherRepository.load(p.lat, p.lon, s.tomorrowKey) }.getOrNull()?.let { b ->
-                WidgetData.from(b, p.name).also { ctx.saveWidgetData(p.key, it) }
-            }
+        return coroutineScope {
+            places.map { p ->
+                async {
+                    attempt { WeatherRepository.load(p.lat, p.lon, s.tomorrowKey) }.getOrNull()?.let { b ->
+                        WidgetData.from(b, p.name).also { ctx.saveWidgetData(p.key, it) }
+                    }
+                }
+            }.awaitAll().filterNotNull()
         }
     }
 
     suspend fun redraw(ctx: Context) {
-        runCatching { MizzleWidget().updateAll(ctx) }
+        attempt { MizzleWidget().updateAll(ctx) }
     }
 
     /**
@@ -81,9 +89,8 @@ object WidgetRefresher {
     }
 
     fun refreshNow(ctx: Context) {
-        val req = OneTimeWorkRequestBuilder<AlertWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
+        // No network constraint: offline, the job still runs and clears the "Updating…" state.
+        val req = OneTimeWorkRequestBuilder<AlertWorker>().build()
         WorkManager.getInstance(ctx).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, req)
     }
 

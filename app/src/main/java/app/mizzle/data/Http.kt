@@ -15,6 +15,15 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
 
+/** Like runCatching, but never swallows coroutine cancellation. */
+inline fun <T> attempt(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    Result.failure(e)
+}
+
 class HttpException(val code: Int, message: String) : IOException(message)
 
 /** Per-load behaviour: cap how old a cached answer may be, or never touch the network. */
@@ -31,7 +40,13 @@ object Http {
     private var dir: File? = null
 
     fun init(ctx: Context) {
-        dir = File(ctx.cacheDir, "http").also { it.mkdirs() }
+        val d = File(ctx.cacheDir, "http").also { it.mkdirs() }
+        dir = d
+        // Drop cache files nobody could use any more (older than the stale limit).
+        Thread {
+            val cutoff = System.currentTimeMillis() - 24 * 60 * 60_000L
+            d.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
+        }.start()
     }
 
     private fun file(url: String): File? {
@@ -44,7 +59,7 @@ object Http {
      * GET with an on-disk cache. A cached copy younger than [ttlMs] is returned without touching the network.
      * If the network fails (after a retry), a cached copy up to 3 hours old is returned instead of an error.
      */
-    suspend fun get(url: String, ttlMs: Long = 0): String {
+    suspend fun get(url: String, ttlMs: Long = 0, headers: Map<String, String> = emptyMap()): String {
         val policy = coroutineContext[HttpPolicy]
         val f = if (ttlMs > 0 || policy?.cacheOnly == true) file(url) else null
         val now = System.currentTimeMillis()
@@ -58,8 +73,8 @@ object Http {
         var last: Exception? = null
         for (attempt in 0..1) {
             try {
-                val body = fetch(url)
-                if (f != null) runCatching { f.writeText(body) }
+                val body = fetch(url, headers)
+                if (f != null) withContext(Dispatchers.IO) { runCatching { f.writeText(body) } }
                 return body
             } catch (e: CancellationException) {
                 throw e
@@ -78,19 +93,24 @@ object Http {
 
     private suspend fun read(f: File): String = withContext(Dispatchers.IO) { f.readText() }
 
-    private suspend fun fetch(url: String): String = withContext(Dispatchers.IO) {
+    private suspend fun fetch(url: String, headers: Map<String, String>): String = withContext(Dispatchers.IO) {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 10_000
             conn.readTimeout = 15_000
             conn.setRequestProperty("User-Agent", USER_AGENT)
             conn.setRequestProperty("Accept", "application/json, application/xml, */*")
+            headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
             val code = conn.responseCode
             if (code !in 200..299) {
                 val body = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 throw HttpException(code, "HTTP $code: ${body.take(200)}")
             }
-            conn.inputStream.bufferedReader().use { it.readText() }
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            // A Wi-Fi sign-in page comes back as a "success"; don't cache or parse it.
+            val head = text.trimStart().take(15).lowercase()
+            if (head.startsWith("<!doctype html") || head.startsWith("<html")) throw IOException("Unexpected web page")
+            text
         } finally {
             conn.disconnect()
         }

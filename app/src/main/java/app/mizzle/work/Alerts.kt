@@ -53,6 +53,10 @@ class AlertEngine(
     private val minuteOfDay = local.hour * 60 + local.minute
     private val writes = HashMap<String, String>()
 
+    /** Warning ids that need no further attention; ones we had no room to notify about stay unseen. */
+    var handledWarnings: Set<String> = b.warnings.map { it.id }.toSet()
+        private set
+
     private fun firedKey(id: String) = stringPreferencesKey("fired_$id")
     private fun fired(id: String): String? = writes[id] ?: p[firedKey(id)]
     private fun mark(id: String, v: String) { writes[id] = v }
@@ -281,9 +285,11 @@ class AlertEngine(
         // Met Office warnings
         if (cfg.of(RuleKind.SEVERE).enabled && b.warnings.isNotEmpty()) {
             val seen = p[Keys.SEEN_WARNINGS] ?: emptySet()
-            b.warnings.filter { it.id !in seen && isRelevant(it, s) }.take(3).forEach { w ->
+            val fresh = b.warnings.filter { it.id !in seen && isRelevant(it, s) }
+            fresh.take(MAX_WARNINGS).forEach { w ->
                 notify(1000 + (w.id.hashCode() and 0xffff), AlertKind.WARNING, mapOf("title" to w.title, "body" to w.description.take(300)))
             }
+            handledWarnings = handledWarnings - fresh.drop(MAX_WARNINGS).map { it.id }.toSet()
         }
     }
 
@@ -312,6 +318,7 @@ class AlertEngine(
 
     companion object {
         private const val HOUR = 3_600_000L
+        private const val MAX_WARNINGS = 3
         private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
     }
 }
@@ -319,10 +326,13 @@ class AlertEngine(
 object Alerts {
     suspend fun evaluate(ctx: Context, b: WeatherBundle, s: Settings, cfg: AlertConfig) {
         val p = ctx.prefs()
-        AlertEngine(ctx, b, s, cfg, p).run()
+        val engine = AlertEngine(ctx, b, s, cfg, p)
+        engine.run()
         if (b.warnings.isNotEmpty()) {
             val seen = p[Keys.SEEN_WARNINGS] ?: emptySet()
-            val updated = (seen + b.warnings.map { it.id }).toList().takeLast(60).toSet()
+            // Forget warnings that have left the feed, so the list can't grow without bound.
+            val current = b.warnings.map { it.id }.toSet()
+            val updated = seen.filter { it in current }.toSet() + engine.handledWarnings
             ctx.editPrefs { it[Keys.SEEN_WARNINGS] = updated }
         }
     }
@@ -343,5 +353,6 @@ fun isRelevant(w: Warning, s: Settings): Boolean {
         .filter { it.length >= 3 && it !in countries }
     if (words.isEmpty()) return w.level != WarningLevel.YELLOW
     val text = (w.title + " " + w.description).lowercase()
-    return words.any { text.contains(it) }
+    // Whole words only, so "Ely" doesn't match "likely" or "Ware" "aware".
+    return words.any { Regex("(?<!\\p{L})" + Regex.escape(it) + "(?!\\p{L})").containsMatchIn(text) }
 }

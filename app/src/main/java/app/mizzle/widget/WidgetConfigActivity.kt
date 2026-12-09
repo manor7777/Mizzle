@@ -78,15 +78,9 @@ class WidgetConfigActivity : ComponentActivity() {
         lifecycleScope.launch {
             saveWidgetConfig(id, cfg)
             // Make sure there's data to show straight away for a saved place.
-            cfg.place?.let { p ->
-                if (widgetData(p.key) == null) {
-                    runCatching { WeatherRepository.load(p.lat, p.lon, settings().tomorrowKey) }.getOrNull()?.let {
-                        saveWidgetData(p.key, WidgetData.from(it, p.name))
-                    }
-                }
-            }
+            // Fetch in the background rather than making the setup screen wait on the network.
+            if (widgetData(cfg.locationKey) == null) WidgetRefresher.refreshNow(this@WidgetConfigActivity)
             WidgetRefresher.redraw(this@WidgetConfigActivity)
-            if (cfg.place == null && widgetData(WidgetConfig.HOME) == null) WidgetRefresher.refreshNow(this@WidgetConfigActivity)
             setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
             finish()
         }

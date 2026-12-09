@@ -77,4 +77,7 @@ private fun cfgKey(id: Int) = stringPreferencesKey("wcfg_$id")
 
 suspend fun Context.widgetConfig(appWidgetId: Int): WidgetConfig = WidgetConfig.fromJson(prefs()[cfgKey(appWidgetId)])
 
+/** Forget settings for widgets that were removed from the home screen. */
+suspend fun Context.deleteWidgetConfigs(ids: IntArray) = editPrefs { p -> ids.forEach { p.remove(cfgKey(it)) } }
+
 suspend fun Context.saveWidgetConfig(appWidgetId: Int, c: WidgetConfig) = editPrefs { it[cfgKey(appWidgetId)] = c.toJson() }

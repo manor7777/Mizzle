@@ -54,7 +54,10 @@ import app.mizzle.ui.Glyph
 import app.mizzle.ui.glyphBitmap
 import app.mizzle.ui.glyphFor
 import app.mizzle.ui.glyphForMood
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -82,6 +85,14 @@ class MizzleWidget : GlanceAppWidget() {
 
 class MizzleWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = MizzleWidget()
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try { context.deleteWidgetConfigs(appWidgetIds) } finally { pending.finish() }
+        }
+    }
 }
 
 private class Palette(val bg: ColorProvider, val fg: ColorProvider, val muted: ColorProvider)

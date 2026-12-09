@@ -36,20 +36,32 @@ object Warnings {
                 XmlPullParser.END_TAG -> {
                     if (parser.name == "item") {
                         inItem = false
-                        val level = when {
-                            title.contains("red", ignoreCase = true) -> WarningLevel.RED
-                            title.contains("amber", ignoreCase = true) -> WarningLevel.AMBER
-                            else -> WarningLevel.YELLOW
-                        }
+                        val level = levelOf(title)
                         val id = guid.ifBlank { link.ifBlank { title } }.trim()
                         out += Warning(id, title.trim(), stripHtml(desc), level, link.trim().ifBlank { null })
                     }
                     tag = null
                 }
             }
-            parser.nextToken()
+            parser.next()
         }
         return out
+    }
+
+    private val RED = Regex("\\bred\\b", RegexOption.IGNORE_CASE)
+    private val AMBER = Regex("\\bamber\\b", RegexOption.IGNORE_CASE)
+
+    /** Match whole words, so "scattered" or "considered" aren't mistaken for a red warning. */
+    internal fun levelOf(title: String): WarningLevel {
+        val t = title.trim().lowercase()
+        return when {
+            t.startsWith("red") -> WarningLevel.RED
+            t.startsWith("amber") -> WarningLevel.AMBER
+            t.startsWith("yellow") -> WarningLevel.YELLOW
+            RED.containsMatchIn(t) -> WarningLevel.RED
+            AMBER.containsMatchIn(t) -> WarningLevel.AMBER
+            else -> WarningLevel.YELLOW
+        }
     }
 
     private fun stripHtml(s: String) =
