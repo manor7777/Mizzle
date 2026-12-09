@@ -2,6 +2,12 @@ package app.mizzle.ui
 
 import android.Manifest
 import android.os.Build
+import android.widget.Toast
+import androidx.compose.runtime.rememberCoroutineScope
+import app.mizzle.data.Backup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -47,7 +53,7 @@ import app.mizzle.data.Copy
 import app.mizzle.work.Notifier
 
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit, onAppearance: () -> Unit) {
     val ctx = LocalContext.current
     val settings by vm.settings.collectAsStateWithLifecycle()
     val s = settings ?: return
@@ -57,6 +63,30 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit) 
         canNotify = Notifier.canNotify(ctx)
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val scope = rememberCoroutineScope()
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = runCatching {
+                val text = Backup.export(ctx)
+                withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } }
+            }.isSuccess
+            Toast.makeText(ctx, if (ok) "Settings saved." else "Couldn't save the file.", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val result = runCatching {
+                val text = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }
+                Backup.import(ctx, text ?: error("Empty file"))
+            }
+            Toast.makeText(
+                ctx,
+                result.fold({ "Restored $it settings." }, { it.message ?: "Couldn't read that file." }),
+                Toast.LENGTH_LONG,
+            ).show()
+            if (result.isSuccess) vm.refresh()
+        }
+    }
 
     Column(
         Modifier
@@ -71,6 +101,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit) 
             Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(16.dp))
+
+        Text("Appearance", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text("Theme (light, dark, black), colours, headline size and font, rain chart range, and the order of everything on the main screen.", color = muted, fontSize = 14.sp)
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onAppearance) { Text("Customise") }
+
+        Spacer(Modifier.height(24.dp)); HorizontalDivider(); Spacer(Modifier.height(24.dp))
 
         Text("Alerts", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
@@ -134,6 +172,22 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit) 
         Text(s.place?.let { "Last seen near $it." } ?: "No location yet.", color = muted, fontSize = 14.sp)
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = { vm.refresh() }) { Text("Update location now") }
+
+        Spacer(Modifier.height(24.dp)); HorizontalDivider(); Spacer(Modifier.height(24.dp))
+
+        Text("Back up and restore", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Saves everything to a file: your Tomorrow.io key, appearance, alerts, custom alerts and saved places. " +
+                "The file includes your API key, so keep it private.",
+            color = muted, fontSize = 14.sp,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row {
+            Button(onClick = { exportLauncher.launch("mizzle-settings.json") }) { Text("Back up") }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Restore") }
+        }
 
         Spacer(Modifier.height(24.dp)); HorizontalDivider(); Spacer(Modifier.height(24.dp))
 

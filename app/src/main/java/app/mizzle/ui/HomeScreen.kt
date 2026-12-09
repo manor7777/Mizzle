@@ -61,12 +61,18 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.graphics.Typeface
+import app.mizzle.data.Appearance
 import app.mizzle.data.Copy
+import app.mizzle.data.HeadlineFont
+import app.mizzle.data.Section
+import app.mizzle.data.within
 import app.mizzle.data.Day
 import app.mizzle.data.Hour
 import app.mizzle.data.Moods
@@ -107,6 +113,7 @@ fun HomeScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val viewing by vm.viewing.collectAsStateWithLifecycle()
     val saved by vm.savedPlaces.collectAsStateWithLifecycle()
+    val appearance by vm.appearance.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val fallback by vm.fallbackLocation.collectAsStateWithLifecycle()
@@ -146,16 +153,23 @@ fun HomeScreen(
                 saved = saved,
                 onPick = { vm.view(it) },
                 onToggleSave = { vm.toggleSaved(it) },
+                ap = appearance,
             )
         }
     }
 }
 
-private fun headlineStyle(size: androidx.compose.ui.unit.TextUnit) = TextStyle(
+private fun headlineStyle(size: androidx.compose.ui.unit.TextUnit, font: HeadlineFont = HeadlineFont.SANS) = TextStyle(
     fontSize = size,
-    lineHeight = size * 1.02f,
-    fontWeight = FontWeight.Black,
-    letterSpacing = (-0.5).sp,
+    lineHeight = size * 1.04f,
+    fontWeight = if (font == HeadlineFont.SERIF) FontWeight.Bold else FontWeight.Black,
+    fontFamily = when (font) {
+        HeadlineFont.SANS -> FontFamily.SansSerif
+        HeadlineFont.SERIF -> FontFamily.Serif
+        HeadlineFont.MONO -> FontFamily.Monospace
+        HeadlineFont.CONDENSED -> FontFamily(Typeface.create("sans-serif-condensed", Typeface.BOLD))
+    },
+    letterSpacing = if (font == HeadlineFont.MONO) (-1).sp else (-0.5).sp,
 )
 
 @Composable
@@ -174,6 +188,7 @@ private fun Content(
     saved: List<app.mizzle.data.Place>,
     onPick: (app.mizzle.data.Place) -> Unit,
     onToggleSave: (app.mizzle.data.Place) -> Unit,
+    ap: Appearance,
 ) {
     val ctx = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -184,9 +199,9 @@ private fun Content(
     val mood = Moods.classify(c, rain)
     val sweary = settings?.sweary == true
     val line = Copy.pick(mood, sweary, rain?.minutes, c.tempC, c.gustMph, now)
-    val accent = Accents.forMood(mood)
     val bg = MaterialTheme.colorScheme.background
     val fg = MaterialTheme.colorScheme.onBackground
+    val accent = accentFor(mood, ap.accent, fg)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     // Easter egg: tap the weather icon 7 times quickly.
@@ -206,7 +221,7 @@ private fun Content(
                 color = fg,
                 background = bg,
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(48.dp)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                         val t = System.currentTimeMillis()
                         taps = if (t - lastTap < 1500) taps + 1 else 1
@@ -222,7 +237,8 @@ private fun Content(
                                 Toast.LENGTH_SHORT,
                             ).show()
                         }
-                    },
+                    }
+                    .padding(6.dp),
             )
             Spacer(Modifier.weight(1f))
             if (viewing != null) {
@@ -246,11 +262,17 @@ private fun Content(
             }
         }
 
-        Spacer(Modifier.height(56.dp))
-        val size = if (Copy.plain(line.headline).length > 28) 44.sp else 54.sp
-        Text(accentText(line.headline, accent), style = headlineStyle(size), color = fg)
-        Spacer(Modifier.height(14.dp))
-        Text(line.sub, color = muted, fontSize = 15.sp)
+        Spacer(Modifier.height(if (ap.compactHeader) 16.dp else 56.dp))
+        val base = if (Copy.plain(line.headline).length > 28) 44f else 54f
+        Text(
+            accentText(line.headline, accent),
+            style = headlineStyle((base * ap.headlineSize.scale).sp, ap.font),
+            color = fg,
+        )
+        if (ap.showSubtitle) {
+            Spacer(Modifier.height(14.dp))
+            Text(line.sub, color = muted, fontSize = 15.sp)
+        }
 
         Spacer(Modifier.height(28.dp))
         val place = viewing?.name ?: if (fallback) "London (default)" else settings?.place ?: "Here"
@@ -297,27 +319,39 @@ private fun Content(
             Text(it, color = Color(0xFFE53935), fontSize = 13.sp)
         }
 
-        b.nowcast?.let { nc ->
-            Spacer(Modifier.height(24.dp))
-            RainCard(nc, rain, now, zone)
+        ap.sections.filter { it.second }.forEach { (section, _) ->
+            when (section) {
+                Section.RAIN -> b.nowcast?.let { full ->
+                    val nc = full.within(now, ap.rainMinutes)
+                    Spacer(Modifier.height(24.dp))
+                    RainCard(nc, Rain.summarise(nc, now), now, zone, ap.rainMinutes)
+                }
+                Section.WARNINGS -> if (b.warnings.isNotEmpty()) {
+                    Spacer(Modifier.height(20.dp))
+                    SectionTitle("Met Office warnings")
+                    b.warnings.forEach { WarningRow(it) }
+                }
+                Section.HOURLY -> {
+                    Spacer(Modifier.height(24.dp))
+                    SectionTitle("Next ${ap.hours} hours")
+                    HourlyRow(b.forecast.hours.filter { it.timeMillis >= now - 3_600_000L }.take(ap.hours), zone, bg)
+                }
+                Section.DAILY -> {
+                    Spacer(Modifier.height(24.dp))
+                    SectionTitle("Next 7 days")
+                    b.forecast.days.take(8).forEachIndexed { i, d -> DayRow(d, i, zone, bg) }
+                }
+                Section.DETAILS -> {
+                    Spacer(Modifier.height(24.dp))
+                    SectionTitle("Details")
+                    DetailsGrid(b, zone)
+                }
+                Section.RADAR -> {
+                    Spacer(Modifier.height(20.dp))
+                    OutlinedButton(onClick = onRadar, modifier = Modifier.fillMaxWidth()) { Text("Rain radar") }
+                }
+            }
         }
-
-        if (b.warnings.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            SectionTitle("Met Office warnings")
-            b.warnings.forEach { WarningRow(it) }
-        }
-
-        Spacer(Modifier.height(24.dp))
-        SectionTitle("Next 24 hours")
-        HourlyRow(b.forecast.hours.filter { it.timeMillis >= now - 3_600_000L }.take(24), zone, bg)
-
-        Spacer(Modifier.height(24.dp))
-        SectionTitle("Next 7 days")
-        b.forecast.days.take(8).forEachIndexed { i, d -> DayRow(d, i, zone, bg) }
-
-        Spacer(Modifier.height(20.dp))
-        OutlinedButton(onClick = onRadar, modifier = Modifier.fillMaxWidth()) { Text("Rain radar") }
 
         Spacer(Modifier.height(24.dp))
         Text(
@@ -380,8 +414,9 @@ private fun formatSpan(minutes: Int): String = when {
 }
 
 @Composable
-private fun RainCard(nc: Nowcast, r: RainSummary?, now: Long, zone: ZoneOffset) {
-    val pts = nc.points.filter { it.endMillis > now }
+private fun RainCard(nc: Nowcast, r: RainSummary?, now: Long, zone: ZoneOffset, rangeMinutes: Int) {
+    val pts = nc.points
+    val rangeMs = rangeMinutes * 60_000f
     Card {
         Text(rainSentence(r, now, zone), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         val anyRain = pts.any { it.mmPerHour >= Rain.WET }
@@ -390,35 +425,73 @@ private fun RainCard(nc: Nowcast, r: RainSummary?, now: Long, zone: ZoneOffset) 
             val barColor = if (r?.snow == true) Color(0xFF00B8D9) else Accents.Rain
             val track = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
             Canvas(Modifier.fillMaxWidth().height(72.dp)) {
-                val n = pts.size
-                val slot = size.width / n
-                val gap = if (n > 30) slot * 0.15f else slot * 0.2f
-                pts.forEachIndexed { i, p ->
+                pts.forEach { p ->
+                    if (p.mmPerHour < Rain.WET) return@forEach
+                    val x0 = ((maxOf(p.startMillis, now) - now) / rangeMs * size.width).coerceIn(0f, size.width)
+                    val x1 = ((p.endMillis - now) / rangeMs * size.width).coerceIn(0f, size.width)
+                    val gap = minOf((x1 - x0) * 0.2f, 3f)
                     // sqrt scale so drizzle is visible but downpours still stand out; 8 mm/h fills the chart.
                     val frac = sqrt(min(p.mmPerHour, 8.0) / 8.0).toFloat()
-                    val h = if (p.mmPerHour < Rain.WET) 0f else maxOf(size.height * frac, 4f)
+                    val h = maxOf(size.height * frac, 4f)
                     drawRoundRect(
                         barColor,
-                        topLeft = Offset(i * slot + gap / 2, size.height - h),
-                        size = Size(slot - gap, h),
+                        topLeft = Offset(x0 + gap / 2, size.height - h),
+                        size = Size(maxOf(x1 - x0 - gap, 1f), h),
                         cornerRadius = CornerRadius(3f, 3f),
                     )
                 }
                 drawLine(track, Offset(0f, size.height), Offset(size.width, size.height), 2f)
             }
             Spacer(Modifier.height(6.dp))
-            val spanMin = pts.lastOrNull()?.let { ((it.endMillis - now) / 60_000).toInt() } ?: 60
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val labels = if (spanMin <= 75) listOf("Now", "+15", "+30", "+45", "+60")
-                else (0..((spanMin + 10) / 60)).map { if (it == 0) "Now" else "+${it}h" }
+                val labels = when (rangeMinutes) {
+                    60 -> listOf("Now", "+15", "+30", "+45", "+1h")
+                    120 -> listOf("Now", "+30", "+1h", "+90", "+2h")
+                    else -> (0..(rangeMinutes / 60)).map { if (it == 0) "Now" else "+${it}h" }
+                }
                 labels.forEach { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            "${nc.source} · ${if (nc.resolutionMinutes == 1) "minute by minute" else "${nc.resolutionMinutes}-minute steps"}",
-            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        val detail = when {
+            nc.source.contains("then") -> "minute by minute for the first hour, then 15-minute steps"
+            nc.resolutionMinutes == 1 -> "minute by minute"
+            else -> "${nc.resolutionMinutes}-minute steps"
+        }
+        Text("${nc.source} · $detail", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun DetailsGrid(b: WeatherBundle, zone: ZoneOffset) {
+    val c = b.forecast.current
+    val today = b.forecast.days.firstOrNull()
+    val t = { ms: Long? -> ms?.let { Instant.ofEpochMilli(it).atOffset(zone).format(hhmm) } ?: "–" }
+    val items = buildList {
+        add("Feels like" to "${c.feelsLikeC.roundToInt()}°")
+        add("Humidity" to "${c.humidity}%")
+        add("Wind" to "${c.windMph.roundToInt()} mph, gusts ${c.gustMph.roundToInt()}")
+        add("UV index" to (c.uv?.let { "${it.roundToInt()} now" } ?: "–") + (today?.uvMax?.let { ", ${it.roundToInt()} max" } ?: ""))
+        b.air?.current?.let { add("Air quality" to "$it, ${app.mizzle.data.aqiLabel(it)}") }
+        c.pressureHpa?.let { add("Pressure" to "${it.roundToInt()} hPa") }
+        c.visibilityM?.let { add("Visibility" to if (it >= 10_000) "10+ km" else "${(it / 1000.0 * 10).roundToInt() / 10.0} km") }
+        c.cloudCover?.let { add("Cloud cover" to "$it%") }
+        today?.let { add("Rain today" to "${(it.precipMm * 10).roundToInt() / 10.0} mm") }
+        add("Sunrise" to t(today?.sunriseMillis))
+        add("Sunset" to t(today?.sunsetMillis))
+    }
+    Card {
+        items.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                row.forEach { (k, v) ->
+                    Column(Modifier.weight(1f)) {
+                        Text(k, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(v, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
     }
 }
 

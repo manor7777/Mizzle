@@ -21,7 +21,12 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.mizzle.data.Locator
+import android.graphics.Color
+import androidx.activity.SystemBarStyle
+import androidx.compose.foundation.isSystemInDarkTheme
 import app.mizzle.ui.AlertsScreen
+import app.mizzle.ui.AppearanceScreen
+import app.mizzle.ui.isDark
 import app.mizzle.ui.HomeScreen
 import app.mizzle.ui.SearchScreen
 import app.mizzle.ui.MainViewModel
@@ -34,12 +39,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { MizzleTheme { MizzleRoot() } }
+        setContent {
+            val vm: MainViewModel = viewModel()
+            val ap by vm.appearance.collectAsStateWithLifecycle()
+            val dark = isDark(ap.theme, isSystemInDarkTheme())
+            LaunchedEffect(dark) {
+                val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
+                else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            MizzleTheme(ap) { MizzleRoot(vm) }
+        }
     }
 }
 
 @Composable
-private fun MizzleRoot(vm: MainViewModel = viewModel()) {
+private fun MizzleRoot(vm: MainViewModel) {
     val ctx = LocalContext.current
     var screen by rememberSaveable { mutableStateOf("home") }
     var askedOnce by rememberSaveable { mutableStateOf(false) }
@@ -65,10 +80,11 @@ private fun MizzleRoot(vm: MainViewModel = viewModel()) {
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshIfStale() }
 
-    BackHandler(enabled = screen != "home") { screen = if (screen == "alerts") "settings" else "home" }
+    BackHandler(enabled = screen != "home") { screen = if (screen == "alerts" || screen == "appearance") "settings" else "home" }
 
     when (screen) {
-        "settings" -> SettingsScreen(vm, onBack = { screen = "home" }, onAlerts = { screen = "alerts" })
+        "settings" -> SettingsScreen(vm, onBack = { screen = "home" }, onAlerts = { screen = "alerts" }, onAppearance = { screen = "appearance" })
+        "appearance" -> AppearanceScreen(vm) { screen = "settings" }
         "alerts" -> AlertsScreen(vm) { screen = "settings" }
         "search" -> SearchScreen(vm) { screen = "home" }
         "radar" -> {
