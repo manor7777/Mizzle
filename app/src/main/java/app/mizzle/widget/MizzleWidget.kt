@@ -124,6 +124,8 @@ private fun palette(cfg: WidgetConfig, ap: Appearance): Palette {
 }
 
 private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
+private val DATE_LONG = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)
+private val DATE_SHORT = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
 
 private fun rainText(d: WidgetData, now: Long): String? {
     val state = d.rainState ?: return null
@@ -207,6 +209,9 @@ private fun WidgetContent(cfg: WidgetConfig, d: WidgetData?, sweary: Boolean, ap
 
         // Height budget (dp) decides what fits, in priority order.
         var budget = h - 24f
+        val dateH = 22f * scale
+        val showDate = cfg.showDate && budget >= 90
+        if (showDate) budget -= dateH
         val headerH = 26f
         val headSize = ((w / 13f).coerceIn(15f, 30f) * scale)
         val headLine = headSize * 1.2f
@@ -229,6 +234,16 @@ private fun WidgetContent(cfg: WidgetConfig, d: WidgetData?, sweary: Boolean, ap
         val dailyRows = if (cfg.showDaily) min(d.days.size, (budget / (24 * scale)).toInt()) else 0
 
         Column(GlanceModifier.fillMaxSize()) {
+            if (showDate) {
+                // Drawn from the clock at render time, so it's right whenever the widget redraws.
+                val today = Instant.ofEpochMilli(now).atOffset(zone).format(if (w >= 230) DATE_LONG else DATE_SHORT)
+                Text(
+                    today,
+                    style = TextStyle(color = pal.fg, fontSize = (15 * scale).sp, fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                    modifier = GlanceModifier.fillMaxWidth().height(dateH.dp),
+                )
+            }
             if (showHeader) {
                 Row(GlanceModifier.fillMaxWidth().height(headerH.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlyphImage(glyph, pal.fg, 22.dp)

@@ -26,6 +26,7 @@ data class WidgetConfig(
     val text: WidgetText = WidgetText.MEDIUM,
     val showHeadline: Boolean = true,
     val showSubtitle: Boolean = true,
+    val showDate: Boolean = true,
     val showTempPlace: Boolean = true,
     val showRainSentence: Boolean = true,
     val showRainBars: Boolean = true,
@@ -39,7 +40,7 @@ data class WidgetConfig(
     fun toJson(): String = JSONObject().apply {
         place?.let { put("place", JSONObject().put("n", it.name).put("r", it.region).put("lat", it.lat).put("lon", it.lon)) }
         put("tap", tap.name); put("theme", theme.name); put("opacity", opacity); put("text", text.name)
-        put("headline", showHeadline); put("subtitle", showSubtitle); put("tempPlace", showTempPlace)
+        put("headline", showHeadline); put("subtitle", showSubtitle); put("date", showDate); put("tempPlace", showTempPlace)
         put("rainSentence", showRainSentence); put("rainBars", showRainBars); put("hourly", showHourly)
         put("daily", showDaily); put("updated", showUpdated); put("rainMinutes", rainMinutes)
     }.toString()
@@ -60,6 +61,7 @@ data class WidgetConfig(
                     text = runCatching { WidgetText.valueOf(o.getString("text")) }.getOrDefault(d.text),
                     showHeadline = o.optBoolean("headline", true),
                     showSubtitle = o.optBoolean("subtitle", true),
+                    showDate = o.optBoolean("date", true),
                     showTempPlace = o.optBoolean("tempPlace", true),
                     showRainSentence = o.optBoolean("rainSentence", true),
                     showRainBars = o.optBoolean("rainBars", true),
