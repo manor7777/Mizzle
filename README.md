@@ -24,6 +24,15 @@ Tells you when it's about to rain, down to the minute, and doesn't waste your ti
 
 Most weather apps bury the one thing you actually want to know. Mizzle puts it front and centre: **is it going to rain, and when?** It's tuned for the UK, using the Met Office's own high-resolution model, and it's free: no ads, no account, no tracking.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/home.png" width="200" alt="Home screen: Dry for now. Rain in 18." />
+  <img src="docs/screenshots/search.png" width="200" alt="Search with saved places" />
+  <img src="docs/screenshots/appearance.png" width="200" alt="Appearance settings" />
+  <img src="docs/screenshots/alerts.png" width="200" alt="Alert settings" />
+</p>
+
 ## Features
 
 ### 🌧️ Rain, to the minute
