@@ -26,10 +26,7 @@ object Keys {
 
     val SEEN_WARNINGS = stringSetPreferencesKey("seen_warnings")
 
-    val WIDGET_HEADLINE = stringPreferencesKey("w_headline")
-    val WIDGET_SUB = stringPreferencesKey("w_sub")
-    val WIDGET_TEMP = stringPreferencesKey("w_temp")
-    val WIDGET_ACCENT = longPreferencesKey("w_accent")
+    val WIDGET_REFRESHING = booleanPreferencesKey("w_refreshing")
 }
 
 data class Settings(

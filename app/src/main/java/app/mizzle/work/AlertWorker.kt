@@ -8,26 +8,49 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.mizzle.data.Keys
 import app.mizzle.data.Locator
 import app.mizzle.data.WeatherRepository
 import app.mizzle.data.alertConfig
+import app.mizzle.data.editPrefs
 import app.mizzle.data.settings
-import app.mizzle.widget.WidgetUpdater
+import app.mizzle.widget.WidgetConfig
+import app.mizzle.widget.WidgetData
+import app.mizzle.widget.WidgetRefresher
+import app.mizzle.widget.widgetData
 import java.util.concurrent.TimeUnit
 
-/** Runs about every 15 minutes: refreshes the widget and sends any alerts. */
+/**
+ * Runs about every 15 minutes (and more often while rain is due): refreshes widgets and sends alerts.
+ * Also runs on demand when a widget is tapped in "refresh only" mode.
+ */
 class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val ctx = applicationContext
-        val s = ctx.settings()
-        val loc = Locator.lastKnown(ctx)
-        val lat = loc?.latitude ?: s.lat ?: return Result.success()
-        val lon = loc?.longitude ?: s.lon ?: return Result.success()
-        val bundle = runCatching { WeatherRepository.load(lat, lon, s.tomorrowKey) }
-            .getOrElse { return if (runAttemptCount < 2) Result.retry() else Result.success() }
-        WidgetUpdater.update(ctx, bundle, s)
-        if (s.alerts) Alerts.evaluate(ctx, bundle, s, ctx.alertConfig())
-        return Result.success()
+        try {
+            val s = ctx.settings()
+            val loc = Locator.lastKnown(ctx)
+            val lat = loc?.latitude ?: s.lat
+            val lon = loc?.longitude ?: s.lon
+            val fresh = ArrayList<WidgetData>()
+
+            if (lat != null && lon != null) {
+                val bundle = runCatching { WeatherRepository.load(lat, lon, s.tomorrowKey) }.getOrNull()
+                if (bundle != null) {
+                    WidgetRefresher.cacheHome(ctx, bundle, s)
+                    ctx.widgetData(WidgetConfig.HOME)?.let { fresh += it }
+                    if (s.alerts) Alerts.evaluate(ctx, bundle, s, ctx.alertConfig())
+                } else if (runAttemptCount < 2) {
+                    return Result.retry()
+                }
+            }
+            fresh += WidgetRefresher.refreshPlaces(ctx, s)
+            WidgetRefresher.scheduleSoon(ctx, fresh)
+            return Result.success()
+        } finally {
+            ctx.editPrefs { it[Keys.WIDGET_REFRESHING] = false }
+            WidgetRefresher.redraw(ctx)
+        }
     }
 
     companion object {
