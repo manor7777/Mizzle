@@ -28,12 +28,15 @@ object Rain {
         if (nowcast == null) return null
         val pts = nowcast.points.filter { it.endMillis > nowMillis }.sortedBy { it.startMillis }
         if (pts.isEmpty()) return null
-        val approx = nowcast.resolutionMinutes >= 10
+        // "About" when the slice where things change is a coarse 15-minute one.
+        fun coarse(p: NowcastPoint) = p.endMillis - p.startMillis >= 10 * 60_000L
+        var approx = nowcast.resolutionMinutes >= 10
         val horizon = ((pts.last().endMillis - nowMillis) / 60_000).toInt()
         val nowPt = pts.first()
         val wetNow = nowPt.mmPerHour >= WET
 
-        fun minutesUntil(t: Long): Int {
+        fun minutesUntil(t: Long, p: NowcastPoint? = null): Int {
+            if (p != null) approx = coarse(p)
             val raw = max(0L, t - nowMillis) / 60_000.0
             return if (approx) (raw / 5.0).roundToInt() * 5 else raw.roundToInt()
         }
@@ -44,7 +47,7 @@ object Rain {
             val peak = wetRun.maxOf { it.mmPerHour }
             RainSummary(
                 state = if (dryIdx == -1) RainState.RAINING else RainState.STOPPING,
-                minutes = if (dryIdx == -1) null else minutesUntil(pts[dryIdx].startMillis),
+                minutes = if (dryIdx == -1) null else minutesUntil(pts[dryIdx].startMillis, pts[dryIdx]),
                 heavy = peak >= HEAVY,
                 light = peak < LIGHT,
                 snow = wetRun.count { it.snow } * 2 >= wetRun.size,
@@ -62,7 +65,7 @@ object Rain {
                 val peak = run.maxOf { it.mmPerHour }
                 RainSummary(
                     state = RainState.STARTING,
-                    minutes = minutesUntil(pts[wetIdx].startMillis),
+                    minutes = minutesUntil(pts[wetIdx].startMillis, pts[wetIdx]),
                     heavy = peak >= HEAVY,
                     light = peak < LIGHT,
                     snow = run.count { it.snow } * 2 >= run.size,

@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.mizzle.data.AlertConfig
+import app.mizzle.data.Appearance
+import app.mizzle.data.appearanceFlow
+import app.mizzle.data.saveAppearance
 import app.mizzle.data.CustomRule
 import app.mizzle.data.Keys
 import app.mizzle.data.Place
@@ -47,6 +50,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val settings: StateFlow<Settings?> = ctx.settingsFlow().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val alertConfig: StateFlow<AlertConfig?> = ctx.alertConfigFlow().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val appearance: StateFlow<Appearance> = ctx.appearanceFlow().stateIn(viewModelScope, SharingStarted.Eagerly, Appearance())
+
+    fun saveAppearance(a: Appearance) {
+        viewModelScope.launch { ctx.saveAppearance(a) }
+    }
+
     val savedPlaces: StateFlow<List<Place>> = ctx.savedPlacesFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val recentPlaces: StateFlow<List<Place>> = ctx.recentPlacesFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 

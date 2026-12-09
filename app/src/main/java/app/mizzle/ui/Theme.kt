@@ -9,7 +9,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import app.mizzle.data.AccentChoice
+import app.mizzle.data.Appearance
 import app.mizzle.data.Mood
+import app.mizzle.data.ThemeMode
 
 object Accents {
     val Rain = Color(0xFF1E88FF)
@@ -31,26 +34,45 @@ object Accents {
     }
 }
 
+/** Accent for a mood, respecting the user's accent choice. [fg] is used for "None". */
+fun accentFor(mood: Mood, choice: AccentChoice, fg: Color): Color = when (choice) {
+    AccentChoice.WEATHER -> Accents.forMood(mood)
+    AccentChoice.MONO -> fg
+    else -> Color(choice.argb!!)
+}
+
+fun isDark(mode: ThemeMode, system: Boolean) = when (mode) {
+    ThemeMode.SYSTEM -> system
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK, ThemeMode.BLACK -> true
+}
+
 @Composable
-fun MizzleTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val scheme = if (dark) {
-        darkColorScheme(
+fun MizzleTheme(appearance: Appearance = Appearance(), content: @Composable () -> Unit) {
+    val dark = isDark(appearance.theme, isSystemInDarkTheme())
+    val primary = appearance.accent.argb?.let { Color(it) } ?: Accents.Rain
+    val scheme = when {
+        appearance.theme == ThemeMode.BLACK -> darkColorScheme(
+            background = Color.Black, surface = Color.Black,
+            onBackground = Color.White, onSurface = Color.White,
+            surfaceVariant = Color(0xFF141414), onSurfaceVariant = Color(0xFF9A9A9A),
+            primary = primary, secondaryContainer = Color(0xFF2A2A2A),
+        )
+        dark -> darkColorScheme(
             background = Color(0xFF111111), surface = Color(0xFF111111),
             onBackground = Color.White, onSurface = Color.White,
             surfaceVariant = Color(0xFF1E1E1E), onSurfaceVariant = Color(0xFFAAAAAA),
-            primary = Accents.Rain,
+            primary = primary,
         )
-    } else {
-        lightColorScheme(
+        else -> lightColorScheme(
             background = Color(0xFFF4F4F2), surface = Color(0xFFF4F4F2),
             onBackground = Color(0xFF111111), onSurface = Color(0xFF111111),
             surfaceVariant = Color(0xFFE9E9E6), onSurfaceVariant = Color(0xFF777777),
-            primary = Accents.Rain,
+            primary = primary,
         )
     }
     MaterialTheme(colorScheme = scheme) {
-        // Surface sets the default text colour, so text is readable in dark mode too.
+        // Surface sets the default text colour, so text is readable in every theme.
         Surface(Modifier.fillMaxSize(), color = scheme.background, contentColor = scheme.onBackground) {
             content()
         }

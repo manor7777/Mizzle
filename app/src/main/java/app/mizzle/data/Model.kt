@@ -9,6 +9,9 @@ data class NowcastPoint(
     val snow: Boolean,
 )
 
+fun Nowcast.within(nowMillis: Long, minutes: Int): Nowcast =
+    copy(points = points.filter { it.endMillis > nowMillis && it.startMillis < nowMillis + minutes * 60_000L })
+
 data class Nowcast(
     val points: List<NowcastPoint>,
     /** Human-readable source, shown in the app. */
@@ -25,6 +28,10 @@ data class Current(
     val gustMph: Double,
     val humidity: Int,
     val isDay: Boolean,
+    val uv: Double? = null,
+    val pressureHpa: Double? = null,
+    val visibilityM: Double? = null,
+    val cloudCover: Int? = null,
 )
 
 data class Hour(
@@ -52,6 +59,8 @@ data class Day(
     val uvMax: Double?,
     val snowCm: Double = 0.0,
     val gustMaxMph: Double = 0.0,
+    val sunriseMillis: Long? = null,
+    val sunsetMillis: Long? = null,
 )
 
 enum class WarningLevel { YELLOW, AMBER, RED }

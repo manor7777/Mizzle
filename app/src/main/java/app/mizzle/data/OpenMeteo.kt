@@ -17,11 +17,11 @@ object OpenMeteo {
     suspend fun forecast(lat: Double, lon: Double): Forecast {
         val url = "$BASE?latitude=${coord(lat)}&longitude=${coord(lon)}" +
             "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m," +
-            "wind_gusts_10m,relative_humidity_2m,is_day" +
+            "wind_gusts_10m,relative_humidity_2m,is_day,uv_index,pressure_msl,visibility,cloud_cover" +
             "&hourly=temperature_2m,weather_code,precipitation_probability,precipitation," +
             "wind_speed_10m,wind_gusts_10m,is_day,apparent_temperature,uv_index,snowfall,relative_humidity_2m" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min," +
-            "precipitation_probability_max,precipitation_sum,uv_index_max,snowfall_sum,wind_gusts_10m_max" +
+            "precipitation_probability_max,precipitation_sum,uv_index_max,snowfall_sum,wind_gusts_10m_max,sunrise,sunset" +
             "&forecast_hours=48&forecast_days=8&timezone=auto&timeformat=unixtime" +
             "&wind_speed_unit=mph"
         return parseForecast(JSONObject(Http.get(url)))
@@ -30,7 +30,7 @@ object OpenMeteo {
     suspend fun nowcast(lat: Double, lon: Double): Nowcast {
         val base = "$BASE?latitude=${coord(lat)}&longitude=${coord(lon)}" +
             "&minutely_15=precipitation,snowfall,temperature_2m" +
-            "&past_minutely_15=1&forecast_minutely_15=12&timezone=auto&timeformat=unixtime"
+            "&past_minutely_15=1&forecast_minutely_15=25&timezone=auto&timeformat=unixtime"
         val ukmo = runCatching { parseNowcast(JSONObject(Http.get("$base&models=ukmo_seamless")), "Met Office UKV via Open-Meteo") }
             .getOrNull()
         if (ukmo != null && ukmo.points.isNotEmpty()) return ukmo
@@ -68,6 +68,10 @@ object OpenMeteo {
             gustMph = c.optDouble("wind_gusts_10m", 0.0),
             humidity = c.optInt("relative_humidity_2m", 0),
             isDay = c.optInt("is_day", 1) == 1,
+            uv = c.optDouble("uv_index").takeIf { !it.isNaN() },
+            pressureHpa = c.optDouble("pressure_msl").takeIf { !it.isNaN() },
+            visibilityM = c.optDouble("visibility").takeIf { !it.isNaN() },
+            cloudCover = c.optDouble("cloud_cover").takeIf { !it.isNaN() }?.toInt(),
         )
 
         val h = json.getJSONObject("hourly")
@@ -102,6 +106,8 @@ object OpenMeteo {
                 uvMax = d.optJSONArray("uv_index_max").dbl(i),
                 snowCm = d.optJSONArray("snowfall_sum").dbl(i) ?: 0.0,
                 gustMaxMph = d.optJSONArray("wind_gusts_10m_max").dbl(i) ?: 0.0,
+                sunriseMillis = d.optJSONArray("sunrise").dbl(i)?.let { (it * 1000).toLong() },
+                sunsetMillis = d.optJSONArray("sunset").dbl(i)?.let { (it * 1000).toLong() },
             )
         }
         return Forecast(current, hours, days, offset)
