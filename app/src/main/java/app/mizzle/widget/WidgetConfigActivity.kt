@@ -136,6 +136,7 @@ private fun ConfigScreen(initial: WidgetConfig, saved: List<Place>, onCancel: ()
             Toggle("Rain bars", c.showRainBars) { c = c.copy(showRainBars = it) }
             Toggle("Hourly forecast", c.showHourly) { c = c.copy(showHourly = it) }
             Toggle("Daily forecast", c.showDaily) { c = c.copy(showDaily = it) }
+            Toggle("Date", c.showDate) { c = c.copy(showDate = it) }
             Toggle("Last updated time", c.showUpdated) { c = c.copy(showUpdated = it) }
             Text("Things only appear when the widget is big enough for them.", fontSize = 12.sp, color = muted, modifier = Modifier.padding(top = 4.dp))
         }
