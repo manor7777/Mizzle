@@ -29,7 +29,8 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/mizzle.jks"
             echo "MIZZLE_KEYSTORE=$RUNNER_TEMP/mizzle.jks" >> "$GITHUB_ENV"
           else
-            echo "::warning::No MIZZLE_KEYSTORE_B64 secret; using a debug key. Updates won't install over each other."
+            echo "::error::MIZZLE_KEYSTORE_B64 secret is missing. Refusing to build an APK that can't update the installed app."
+            exit 1
           fi
 
       - name: Test and build

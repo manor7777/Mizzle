@@ -24,11 +24,6 @@ object Keys {
     val PLACE = stringPreferencesKey("place")
     val AREA = stringPreferencesKey("area")
 
-    val LAST_RAIN_ALERT = longPreferencesKey("last_rain_alert")
-    val LAST_SNOW_ALERT = longPreferencesKey("last_snow_alert")
-    val LAST_WIND_ALERT = longPreferencesKey("last_wind_alert")
-    val HEAT_DAY = stringPreferencesKey("heat_day")
-    val FROST_DAY = stringPreferencesKey("frost_day")
     val SEEN_WARNINGS = stringSetPreferencesKey("seen_warnings")
 
     val WIDGET_HEADLINE = stringPreferencesKey("w_headline")

@@ -19,10 +19,10 @@ object OpenMeteo {
             "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m," +
             "wind_gusts_10m,relative_humidity_2m,is_day" +
             "&hourly=temperature_2m,weather_code,precipitation_probability,precipitation," +
-            "wind_speed_10m,wind_gusts_10m,is_day" +
+            "wind_speed_10m,wind_gusts_10m,is_day,apparent_temperature,uv_index,snowfall,relative_humidity_2m" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min," +
-            "precipitation_probability_max,precipitation_sum,uv_index_max" +
-            "&forecast_hours=36&forecast_days=8&timezone=auto&timeformat=unixtime" +
+            "precipitation_probability_max,precipitation_sum,uv_index_max,snowfall_sum,wind_gusts_10m_max" +
+            "&forecast_hours=48&forecast_days=8&timezone=auto&timeformat=unixtime" +
             "&wind_speed_unit=mph"
         return parseForecast(JSONObject(Http.get(url)))
     }
@@ -82,6 +82,10 @@ object OpenMeteo {
                 windMph = h.optJSONArray("wind_speed_10m").dbl(i) ?: 0.0,
                 gustMph = h.optJSONArray("wind_gusts_10m").dbl(i) ?: 0.0,
                 isDay = (h.optJSONArray("is_day").dbl(i) ?: 1.0) == 1.0,
+                feelsLikeC = h.optJSONArray("apparent_temperature").dbl(i) ?: (h.getJSONArray("temperature_2m").dbl(i) ?: 0.0),
+                uv = h.optJSONArray("uv_index").dbl(i) ?: 0.0,
+                snowCm = h.optJSONArray("snowfall").dbl(i) ?: 0.0,
+                humidity = h.optJSONArray("relative_humidity_2m").dbl(i)?.toInt() ?: 0,
             )
         }
 
@@ -96,9 +100,28 @@ object OpenMeteo {
                 precipProbability = d.optJSONArray("precipitation_probability_max").dbl(i)?.toInt(),
                 precipMm = d.optJSONArray("precipitation_sum").dbl(i) ?: 0.0,
                 uvMax = d.optJSONArray("uv_index_max").dbl(i),
+                snowCm = d.optJSONArray("snowfall_sum").dbl(i) ?: 0.0,
+                gustMaxMph = d.optJSONArray("wind_gusts_10m_max").dbl(i) ?: 0.0,
             )
         }
         return Forecast(current, hours, days, offset)
+    }
+}
+
+object AirQualityApi {
+    suspend fun fetch(lat: Double, lon: Double): AirQuality {
+        val url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${String.format(Locale.US, "%.4f", lat)}" +
+            "&longitude=${String.format(Locale.US, "%.4f", lon)}&current=european_aqi&hourly=european_aqi" +
+            "&forecast_hours=48&timezone=auto&timeformat=unixtime"
+        val json = JSONObject(Http.get(url))
+        val cur = json.optJSONObject("current")?.let { c -> if (c.isNull("european_aqi")) null else c.optInt("european_aqi") }
+        val h = json.optJSONObject("hourly")
+        val times = h?.optJSONArray("time")
+        val vals = h?.optJSONArray("european_aqi")
+        val hourly = if (times == null) emptyList() else (0 until times.length()).mapNotNull { i ->
+            vals.dbl(i)?.let { times.getLong(i) * 1000 to it.toInt() }
+        }
+        return AirQuality(cur, hourly)
     }
 }
 

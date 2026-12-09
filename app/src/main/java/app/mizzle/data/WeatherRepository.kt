@@ -9,7 +9,8 @@ object WeatherRepository {
         val forecast = async { OpenMeteo.forecast(lat, lon) }
         val nowcast = async { nowcast(lat, lon, tomorrowKey) }
         val warnings = async { runCatching { Warnings.fetch() }.getOrDefault(emptyList()) }
-        WeatherBundle(forecast.await(), nowcast.await(), warnings.await(), System.currentTimeMillis())
+        val air = async { runCatching { AirQualityApi.fetch(lat, lon) }.getOrNull() }
+        WeatherBundle(forecast.await(), nowcast.await(), warnings.await(), System.currentTimeMillis(), air.await())
     }
 
     private suspend fun nowcast(lat: Double, lon: Double, key: String): Nowcast? {

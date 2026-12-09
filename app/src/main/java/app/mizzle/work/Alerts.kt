@@ -1,100 +1,318 @@
 package app.mizzle.work
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import app.mizzle.data.AlertConfig
 import app.mizzle.data.Copy
 import app.mizzle.data.Copy.AlertKind
+import app.mizzle.data.CustomRule
+import app.mizzle.data.Hour
 import app.mizzle.data.Keys
+import app.mizzle.data.Line
 import app.mizzle.data.Rain
 import app.mizzle.data.RainState
+import app.mizzle.data.RuleKind
+import app.mizzle.data.Scope
 import app.mizzle.data.Settings
 import app.mizzle.data.Warning
 import app.mizzle.data.WarningLevel
 import app.mizzle.data.WeatherBundle
+import app.mizzle.data.aqiLabel
 import app.mizzle.data.editPrefs
+import app.mizzle.data.formatNumber
 import app.mizzle.data.prefs
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlin.math.roundToInt
 
-object Alerts {
-    private const val HOUR = 3_600_000L
-    private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
+/**
+ * Runs every ~15 minutes from [AlertWorker]. Timed alerts fire on the first run at or after
+ * their time (up to 4 hours late, e.g. if the phone was off), once per day.
+ * "Whenever" alerts use a cooldown so they don't nag.
+ */
+class AlertEngine(
+    private val ctx: Context,
+    private val b: WeatherBundle,
+    private val s: Settings,
+    private val cfg: AlertConfig,
+    private val p: Preferences,
+    private val now: Long = System.currentTimeMillis(),
+) {
+    private val zone = ZoneOffset.ofTotalSeconds(b.forecast.utcOffsetSeconds)
+    private val local = Instant.ofEpochMilli(now).atOffset(zone)
+    private val today: LocalDate = local.toLocalDate()
+    private val minuteOfDay = local.hour * 60 + local.minute
+    private val writes = HashMap<String, String>()
 
-    suspend fun evaluate(ctx: Context, b: WeatherBundle, s: Settings) {
-        val now = System.currentTimeMillis()
-        val p = ctx.prefs()
-        val zone = ZoneOffset.ofTotalSeconds(b.forecast.utcOffsetSeconds)
-        val local = Instant.ofEpochMilli(now).atOffset(zone)
-        val today = local.toLocalDate().toString()
-        val hour = local.hour
+    private fun firedKey(id: String) = stringPreferencesKey("fired_$id")
+    private fun fired(id: String): String? = writes[id] ?: p[firedKey(id)]
+    private fun mark(id: String, v: String) { writes[id] = v }
 
-        // Rain / snow about to start.
-        val rain = Rain.summarise(b.nowcast, now)
-        val mins = rain?.minutes
-        if (rain != null && rain.state == RainState.STARTING && mins != null && mins <= 45) {
-            val key = if (rain.snow) Keys.LAST_SNOW_ALERT else Keys.LAST_RAIN_ALERT
-            if (now - (p[key] ?: 0L) > 3 * HOUR) {
-                val startAt = Instant.ofEpochMilli(now + mins * 60_000L).atOffset(zone).format(hhmm)
-                val vars = mapOf(
-                    "m" to mins.coerceAtLeast(1).toString(),
-                    "time" to startAt,
-                    "i" to when { rain.heavy -> "Heavy"; rain.light -> "Light"; else -> "Moderate" },
-                )
-                val kind = if (rain.snow) AlertKind.SNOW else AlertKind.RAIN
-                Notifier.show(ctx, kind.ordinal + 1, Copy.alert(kind, s.sweary, vars, now))
-                ctx.editPrefs { it[key] = now }
+    private fun dueToday(id: String, time: Int?): Boolean {
+        val t = time ?: return false
+        return minuteOfDay >= t && minuteOfDay < t + 240 && fired(id) != today.toString()
+    }
+
+    private fun cooledDown(id: String, hours: Int): Boolean =
+        now - (fired(id)?.toLongOrNull() ?: 0L) > hours * HOUR
+
+    private fun hhmm(t: Long) = Instant.ofEpochMilli(t).atOffset(zone).format(HHMM)
+    private fun dateOf(h: Hour) = Instant.ofEpochMilli(h.timeMillis).atOffset(zone).toLocalDate()
+    private fun hourOf(h: Hour) = Instant.ofEpochMilli(h.timeMillis).atOffset(zone).hour
+
+    private fun daytime(date: LocalDate) = b.forecast.hours.filter {
+        dateOf(it) == date && hourOf(it) in 7..21 && it.timeMillis >= now - HOUR
+    }
+    private fun next(hours: Int) = b.forecast.hours.filter { it.timeMillis in (now - HOUR)..(now + hours * HOUR) }
+
+    private fun notify(id: Int, kind: AlertKind, vars: Map<String, String>) =
+        Notifier.show(ctx, id, Copy.alert(kind, s.sweary, vars, now))
+
+    suspend fun run() {
+        builtIns()
+        cfg.custom.filter { it.enabled }.forEach { custom(it) }
+        if (writes.isNotEmpty()) ctx.editPrefs { e -> writes.forEach { (k, v) -> e[firedKey(k)] = v } }
+    }
+
+    private fun builtIns() {
+        val days = b.forecast.days
+
+        // Daily forecast
+        cfg.of(RuleKind.DAILY).takeIf { it.enabled }?.let { r ->
+            val d = days.firstOrNull() ?: return@let
+            if (dueToday("DAILY", r.time)) {
+                val day = daytime(today)
+                val wet = day.firstOrNull { (it.precipProbability ?: 0) >= 50 }
+                val rainBit = when {
+                    wet != null -> "Rain likely from around ${hhmm(wet.timeMillis)} (${d.precipProbability ?: 0}%)."
+                    (d.precipProbability ?: 0) >= 30 -> "Might rain (${d.precipProbability}%)."
+                    else -> "Staying dry."
+                }
+                val gust = day.maxOfOrNull { it.gustMph } ?: 0.0
+                val windBit = if (gust >= 30) " Gusts to ${gust.roundToInt()} mph." else ""
+                val uvBit = if ((d.uvMax ?: 0.0) >= 5) " UV ${d.uvMax!!.roundToInt()}." else ""
+                notify(10, AlertKind.DAILY, mapOf(
+                    "max" to d.maxC.roundToInt().toString(),
+                    "min" to d.minC.roundToInt().toString(),
+                    "summary" to rainBit + windBit + uvBit,
+                ))
+                mark("DAILY", today.toString())
             }
         }
 
-        // Heat: morning heads-up.
-        val todayMax = b.forecast.days.firstOrNull()?.maxC
-        if (hour in 7..11 && todayMax != null && todayMax >= 27.0 && p[Keys.HEAT_DAY] != today) {
-            val line = Copy.alert(AlertKind.HEAT, s.sweary, mapOf("t" to todayMax.roundToInt().toString()), now)
-            Notifier.show(ctx, AlertKind.HEAT.ordinal + 1, line)
-            ctx.editPrefs { it[Keys.HEAT_DAY] = today }
+        // Rain / snow about to start
+        cfg.of(RuleKind.PRECIP).takeIf { it.enabled }?.let { r ->
+            val rain = Rain.summarise(b.nowcast, now) ?: return@let
+            val mins = rain.minutes ?: return@let
+            val lead = (r.threshold ?: 30.0).toInt()
+            if (rain.state == RainState.STARTING && mins <= lead) {
+                val id = if (rain.snow) "SNOW_SOON" else "RAIN_SOON"
+                if (cooledDown(id, 3)) {
+                    notify(
+                        if (rain.snow) 12 else 11,
+                        if (rain.snow) AlertKind.SNOW else AlertKind.RAIN,
+                        mapOf(
+                            "m" to mins.coerceAtLeast(1).toString(),
+                            "time" to hhmm(now + mins * 60_000L),
+                            "i" to when { rain.heavy -> "Heavy"; rain.light -> "Light"; else -> "Moderate" },
+                        ),
+                    )
+                    mark(id, now.toString())
+                }
+            }
         }
 
-        // Frost: evening heads-up for the night ahead.
-        val overnightMin = b.forecast.hours.filter { it.timeMillis in now..(now + 15 * HOUR) }.minOfOrNull { it.tempC }
-        if (hour in 16..21 && overnightMin != null && overnightMin <= 0.0 && p[Keys.FROST_DAY] != today) {
-            val line = Copy.alert(AlertKind.FROST, s.sweary, mapOf("t" to overnightMin.roundToInt().toString()), now)
-            Notifier.show(ctx, AlertKind.FROST.ordinal + 1, line)
-            ctx.editPrefs { it[Keys.FROST_DAY] = today }
+        // Thunderstorms in the next 3 hours
+        if (cfg.of(RuleKind.THUNDER).enabled && cooledDown("THUNDER", 6)) {
+            next(3).firstOrNull { it.code in 95..99 }?.let { h ->
+                notify(13, AlertKind.THUNDER, mapOf("time" to hhmm(h.timeMillis)))
+                mark("THUNDER", now.toString())
+            }
         }
 
-        // Wind: big gusts in the next 6 hours.
-        val gust = b.forecast.hours.filter { it.timeMillis in now..(now + 6 * HOUR) }.maxOfOrNull { it.gustMph }
-        if (gust != null && gust >= 45.0 && now - (p[Keys.LAST_WIND_ALERT] ?: 0L) > 8 * HOUR) {
-            val line = Copy.alert(AlertKind.WIND, s.sweary, mapOf("g" to gust.roundToInt().toString()), now)
-            Notifier.show(ctx, AlertKind.WIND.ordinal + 1, line)
-            ctx.editPrefs { it[Keys.LAST_WIND_ALERT] = now }
+        // Umbrella
+        cfg.of(RuleKind.UMBRELLA).takeIf { it.enabled }?.let { r ->
+            if (!dueToday("UMBRELLA", r.time)) return@let
+            val day = daytime(today)
+            val peak = day.maxByOrNull { it.precipProbability ?: 0 } ?: return@let
+            val pp = peak.precipProbability ?: 0
+            if (pp >= (r.threshold ?: 60.0)) {
+                notify(14, AlertKind.UMBRELLA, mapOf("p" to pp.toString(), "time" to hhmm(peak.timeMillis)))
+            }
+            mark("UMBRELLA", today.toString())
         }
 
-        // Met Office warnings that look relevant and haven't been shown yet.
-        if (b.warnings.isNotEmpty()) {
+        // Frost tonight
+        cfg.of(RuleKind.FROST).takeIf { it.enabled }?.let { r ->
+            if (!dueToday("FROST", r.time)) return@let
+            val low = b.forecast.hours.filter { it.timeMillis in now..(now + 15 * HOUR) }.minOfOrNull { it.tempC }
+            if (low != null && low <= (r.threshold ?: 0.0)) {
+                notify(15, AlertKind.FROST, mapOf("t" to low.roundToInt().toString()))
+            }
+            mark("FROST", today.toString())
+        }
+
+        // Freezing all day
+        cfg.of(RuleKind.FREEZING_DAY).takeIf { it.enabled }?.let { r ->
+            if (!dueToday("FREEZING_DAY", r.time)) return@let
+            val high = daytime(today).maxOfOrNull { it.tempC } ?: days.firstOrNull()?.maxC
+            if (high != null && high <= (r.threshold ?: 0.0)) {
+                notify(16, AlertKind.FREEZING_DAY, mapOf("t" to high.roundToInt().toString()))
+            }
+            mark("FREEZING_DAY", today.toString())
+        }
+
+        // High winds in the next 6 hours
+        cfg.of(RuleKind.WIND).takeIf { it.enabled }?.let { r ->
+            if (!cooledDown("WIND", 8)) return@let
+            val peak = next(6).maxByOrNull { it.gustMph } ?: return@let
+            if (peak.gustMph >= (r.threshold ?: 45.0)) {
+                notify(17, AlertKind.WIND, mapOf("g" to peak.gustMph.roundToInt().toString(), "time" to hhmm(peak.timeMillis)))
+                mark("WIND", now.toString())
+            }
+        }
+
+        // Hot day
+        cfg.of(RuleKind.HOT_DAY).takeIf { it.enabled }?.let { r ->
+            if (!dueToday("HOT_DAY", r.time)) return@let
+            val max = days.firstOrNull()?.maxC ?: return@let
+            if (max >= (r.threshold ?: 27.0)) notify(18, AlertKind.HOT_DAY, mapOf("t" to max.roundToInt().toString()))
+            mark("HOT_DAY", today.toString())
+        }
+
+        // Heatwave: 3+ days in a row at or above the threshold. Once per heatwave.
+        cfg.of(RuleKind.HEATWAVE).takeIf { it.enabled }?.let { r ->
+            if (!dueToday("HEATWAVE_CHECK", r.time)) return@let
+            mark("HEATWAVE_CHECK", today.toString())
+            val thr = r.threshold ?: 25.0
+            var start = -1
+            var len = 0
+            var i = 0
+            while (i < days.size) {
+                if (days[i].maxC >= thr) {
+                    var j = i
+                    while (j < days.size && days[j].maxC >= thr) j++
+                    if (j - i >= 3) { start = i; len = j - i; break }
+                    i = j
+                } else i++
+            }
+            if (start < 0) return@let
+            val startDate = Instant.ofEpochMilli(days[start].dateMillis).atOffset(zone).toLocalDate()
+            // Treat a heatwave continuing from yesterday's alert as the same one.
+            val last = fired("HEATWAVE")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            if (last != null && !startDate.isAfter(last.plusDays(len.toLong()))) return@let
+            val dayName = when (start) {
+                0 -> "today"
+                1 -> "tomorrow"
+                else -> startDate.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.UK)
+            }
+            notify(19, AlertKind.HEATWAVE, mapOf("day" to dayName, "n" to len.toString(), "t" to formatNumber(thr)))
+            mark("HEATWAVE", startDate.toString())
+        }
+
+        // Sunscreen
+        cfg.of(RuleKind.SUNSCREEN).takeIf { it.enabled }?.let { r ->
+            if (!dueToday("SUNSCREEN", r.time)) return@let
+            val peak = daytime(today).maxByOrNull { it.uv }
+            val uv = peak?.uv ?: days.firstOrNull()?.uvMax ?: return@let
+            if (uv >= (r.threshold ?: 6.0)) {
+                notify(20, AlertKind.SUNSCREEN, mapOf("uv" to uv.roundToInt().toString(), "time" to (peak?.let { hhmm(it.timeMillis) } ?: "midday")))
+            }
+            mark("SUNSCREEN", today.toString())
+        }
+
+        // Air quality
+        cfg.of(RuleKind.AIR).takeIf { it.enabled }?.let { r ->
+            if (!dueToday("AIR", r.time)) return@let
+            val air = b.air ?: return@let
+            val upcoming = air.hourly.filter { (t, _) -> t in now..(now + 14 * HOUR) }
+            val peak = upcoming.maxByOrNull { it.second }
+            val v = peak?.second ?: air.current ?: return@let
+            if (v >= (r.threshold ?: 60.0)) {
+                notify(21, AlertKind.AIR, mapOf("aqi" to v.toString(), "label" to aqiLabel(v), "time" to (peak?.let { hhmm(it.first) } ?: "now")))
+            }
+            mark("AIR", today.toString())
+        }
+
+        // Snow day tomorrow
+        cfg.of(RuleKind.SNOW_DAY).takeIf { it.enabled }?.let { r ->
+            if (!dueToday("SNOW_DAY", r.time)) return@let
+            val tomorrow = days.getOrNull(1) ?: return@let
+            if (tomorrow.snowCm >= (r.threshold ?: 1.0)) {
+                notify(22, AlertKind.SNOW_DAY, mapOf("cm" to formatNumber(Math.round(tomorrow.snowCm * 10) / 10.0)))
+            }
+            mark("SNOW_DAY", today.toString())
+        }
+
+        // Met Office warnings
+        if (cfg.of(RuleKind.SEVERE).enabled && b.warnings.isNotEmpty()) {
             val seen = p[Keys.SEEN_WARNINGS] ?: emptySet()
             b.warnings.filter { it.id !in seen && isRelevant(it, s) }.take(3).forEach { w ->
-                val line = Copy.alert(
-                    AlertKind.WARNING, s.sweary,
-                    mapOf("title" to w.title, "body" to w.description.take(300)), now,
-                )
-                Notifier.show(ctx, 1000 + (w.id.hashCode() and 0xffff), line)
+                notify(1000 + (w.id.hashCode() and 0xffff), AlertKind.WARNING, mapOf("title" to w.title, "body" to w.description.take(300)))
             }
+        }
+    }
+
+    private fun custom(r: CustomRule) {
+        val id = "C_${r.id}"
+        val hours = when (r.scope) {
+            Scope.NEXT_12H -> if (cooledDown(id, 12)) next(12) else return
+            Scope.TODAY -> if (dueToday(id, r.time)) daytime(today) else return
+            Scope.TOMORROW -> if (dueToday(id, r.time)) daytime(today.plusDays(1)) else return
+        }
+        if (r.scope != Scope.NEXT_12H) mark(id, today.toString())
+        val values = hours.mapNotNull { h -> r.metric.of(h, b.air)?.let { h to it } }
+        val hit = if (r.above) values.filter { it.second >= r.value }.maxByOrNull { it.second }
+        else values.filter { it.second <= r.value }.minByOrNull { it.second }
+        hit ?: return
+        val (h, v) = hit
+        val unit = r.metric.unit.let { if (it.isEmpty()) "" else if (it.startsWith("°")) it else " $it" }
+        val whenText = when (r.scope) {
+            Scope.TOMORROW -> "tomorrow around ${hhmm(h.timeMillis)}"
+            else -> "around ${hhmm(h.timeMillis)}"
+        }
+        val detail = "${r.metric.label} ${if (r.above) "up to" else "down to"} ${formatNumber(Math.round(v * 10) / 10.0)}$unit $whenText."
+        notify(500 + (r.id.hashCode() and 0xfff), AlertKind.CUSTOM, mapOf("name" to r.name, "detail" to detail))
+        if (r.scope == Scope.NEXT_12H) mark(id, now.toString())
+    }
+
+    companion object {
+        private const val HOUR = 3_600_000L
+        private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
+    }
+}
+
+object Alerts {
+    suspend fun evaluate(ctx: Context, b: WeatherBundle, s: Settings, cfg: AlertConfig) {
+        val p = ctx.prefs()
+        AlertEngine(ctx, b, s, cfg, p).run()
+        if (b.warnings.isNotEmpty()) {
+            val seen = p[Keys.SEEN_WARNINGS] ?: emptySet()
             val updated = (seen + b.warnings.map { it.id }).toList().takeLast(60).toSet()
             ctx.editPrefs { it[Keys.SEEN_WARNINGS] = updated }
         }
     }
 
-    private val countries = setOf("england", "scotland", "wales", "northern ireland", "united kingdom", "uk")
-
-    fun isRelevant(w: Warning, s: Settings): Boolean {
-        val words = listOfNotNull(s.place, s.area)
-            .flatMap { it.split(",") }
-            .map { it.trim().lowercase().removePrefix("city of ").removePrefix("greater ") }
-            .filter { it.length >= 3 && it !in countries }
-        if (words.isEmpty()) return w.level != WarningLevel.YELLOW
-        val text = (w.title + " " + w.description).lowercase()
-        return words.any { text.contains(it) }
+    fun test(ctx: Context, sweary: Boolean): Line {
+        val line = Copy.alert(AlertKind.TEST, sweary, emptyMap(), System.currentTimeMillis())
+        Notifier.show(ctx, 999, line)
+        return line
     }
+}
+
+private val countries = setOf("england", "scotland", "wales", "northern ireland", "united kingdom", "uk")
+
+fun isRelevant(w: Warning, s: Settings): Boolean {
+    val words = listOfNotNull(s.place, s.area)
+        .flatMap { it.split(",") }
+        .map { it.trim().lowercase().removePrefix("city of ").removePrefix("greater ") }
+        .filter { it.length >= 3 && it !in countries }
+    if (words.isEmpty()) return w.level != WarningLevel.YELLOW
+    val text = (w.title + " " + w.description).lowercase()
+    return words.any { text.contains(it) }
 }

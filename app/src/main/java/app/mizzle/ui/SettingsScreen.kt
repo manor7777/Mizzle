@@ -47,7 +47,7 @@ import app.mizzle.data.Copy
 import app.mizzle.work.Notifier
 
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit) {
     val ctx = LocalContext.current
     val settings by vm.settings.collectAsStateWithLifecycle()
     val s = settings ?: return
@@ -76,7 +76,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Rain and snow about to start, heat, frost, gales and Met Office warnings. Checked about every 15 minutes.",
+                "Master switch for all alerts. Pick which ones, their times and thresholds, or make your own, under Choose alerts.",
                 Modifier.weight(1f), color = muted, fontSize = 14.sp,
             )
             Spacer(Modifier.width(12.dp))
@@ -87,9 +87,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             Button(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications") }
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = {
-            Notifier.show(ctx, 999, Copy.alert(Copy.AlertKind.TEST, s.sweary, emptyMap(), System.currentTimeMillis()))
-        }) { Text("Send a test alert") }
+        Row {
+            Button(onClick = onAlerts) { Text("Choose alerts") }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = {
+                Notifier.show(ctx, 999, Copy.alert(Copy.AlertKind.TEST, s.sweary, emptyMap(), System.currentTimeMillis()))
+            }) { Text("Send a test alert") }
+        }
 
         Spacer(Modifier.height(24.dp)); HorizontalDivider(); Spacer(Modifier.height(24.dp))
 

@@ -3,7 +3,19 @@ package app.mizzle.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.mizzle.data.AlertConfig
+import app.mizzle.data.CustomRule
 import app.mizzle.data.Keys
+import app.mizzle.data.Place
+import app.mizzle.data.PlaceSearch
+import app.mizzle.data.RuleKind
+import app.mizzle.data.RuleSetting
+import app.mizzle.data.addRecentPlace
+import app.mizzle.data.alertConfigFlow
+import app.mizzle.data.recentPlacesFlow
+import app.mizzle.data.removeRecentPlace
+import app.mizzle.data.saveCustomRules
+import app.mizzle.data.saveRule
 import app.mizzle.data.Locator
 import app.mizzle.data.Settings
 import app.mizzle.data.WeatherBundle
@@ -12,6 +24,8 @@ import app.mizzle.data.editPrefs
 import app.mizzle.data.settings
 import app.mizzle.data.settingsFlow
 import app.mizzle.widget.WidgetUpdater
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +43,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
 
     val settings: StateFlow<Settings?> = ctx.settingsFlow().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val alertConfig: StateFlow<AlertConfig?> = ctx.alertConfigFlow().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val recentPlaces: StateFlow<List<Place>> = ctx.recentPlacesFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** A searched place being viewed, or null for "my location". */
+    private val _viewing = MutableStateFlow<Place?>(null)
+    val viewing: StateFlow<Place?> = _viewing.asStateFlow()
+
+    private val _results = MutableStateFlow<List<Place>>(emptyList())
+    val searchResults: StateFlow<List<Place>> = _results.asStateFlow()
+    private val _searching = MutableStateFlow(false)
+    val searching: StateFlow<Boolean> = _searching.asStateFlow()
+    private var searchJob: Job? = null
 
     private val _state = MutableStateFlow<UiState>(UiState.Loading)
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -56,6 +83,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _transientError.value = null
             try {
                 val s = ctx.settings()
+                val viewingPlace = _viewing.value
+                if (viewingPlace != null) {
+                    _fallbackLocation.value = false
+                    _state.value = UiState.Ready(WeatherRepository.load(viewingPlace.lat, viewingPlace.lon, s.tomorrowKey))
+                    lastLoaded = System.currentTimeMillis()
+                    return@launch
+                }
                 var lat = s.lat
                 var lon = s.lon
                 val loc = Locator.current(ctx)
@@ -102,6 +136,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             lastLoaded = 0
             refresh()
         }
+    }
+
+    fun search(query: String) {
+        searchJob?.cancel()
+        if (query.trim().length < 2) { _results.value = emptyList(); _searching.value = false; return }
+        searchJob = viewModelScope.launch {
+            delay(350)
+            _searching.value = true
+            _results.value = runCatching { PlaceSearch.search(query) }.getOrDefault(emptyList())
+            _searching.value = false
+        }
+    }
+
+    fun view(place: Place?) {
+        _viewing.value = place
+        if (place != null) viewModelScope.launch { ctx.addRecentPlace(place, recentPlaces.value) }
+        _state.value = UiState.Loading
+        lastLoaded = 0
+        refresh()
+    }
+
+    fun forgetPlace(place: Place) {
+        viewModelScope.launch { ctx.removeRecentPlace(place, recentPlaces.value) }
+    }
+
+    fun saveRule(kind: RuleKind, setting: RuleSetting) {
+        viewModelScope.launch { ctx.saveRule(kind, setting) }
+    }
+
+    fun saveCustom(rule: CustomRule) {
+        val list = alertConfig.value?.custom.orEmpty()
+        val updated = if (list.any { it.id == rule.id }) list.map { if (it.id == rule.id) rule else it } else list + rule
+        viewModelScope.launch { ctx.saveCustomRules(updated) }
+    }
+
+    fun deleteCustom(rule: CustomRule) {
+        viewModelScope.launch { ctx.saveCustomRules(alertConfig.value?.custom.orEmpty().filter { it.id != rule.id }) }
     }
 
     fun setAlerts(enabled: Boolean) {

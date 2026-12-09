@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -97,8 +98,10 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onRadar: () -> Unit,
     onAskLocation: () -> Unit,
+    onSearch: () -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val viewing by vm.viewing.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val fallback by vm.fallbackLocation.collectAsStateWithLifecycle()
@@ -132,6 +135,9 @@ fun HomeScreen(
                 onSettings = onSettings,
                 onRadar = onRadar,
                 onAskLocation = onAskLocation,
+                viewing = viewing,
+                onSearch = onSearch,
+                onBackHome = { vm.view(null) },
             )
         }
     }
@@ -154,6 +160,9 @@ private fun Content(
     onSettings: () -> Unit,
     onRadar: () -> Unit,
     onAskLocation: () -> Unit,
+    viewing: app.mizzle.data.Place?,
+    onSearch: () -> Unit,
+    onBackHome: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -205,6 +214,9 @@ private fun Content(
                     },
             )
             Spacer(Modifier.weight(1f))
+            IconButton(onClick = onSearch) {
+                Icon(Icons.Outlined.Search, contentDescription = "Search places", tint = muted)
+            }
             IconButton(onClick = onSettings) {
                 Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = muted)
             }
@@ -217,11 +229,18 @@ private fun Content(
         Text(line.sub, color = muted, fontSize = 15.sp)
 
         Spacer(Modifier.height(28.dp))
-        val place = if (fallback) "London (default)" else settings?.place ?: "Here"
+        val place = viewing?.name ?: if (fallback) "London (default)" else settings?.place ?: "Here"
+        val aqi = b.air?.current?.let { "  ·  air ${app.mizzle.data.aqiLabel(it)}" } ?: ""
         Text(
-            "$place  ·  ${c.tempC.roundToInt()}°  ·  feels ${c.feelsLikeC.roundToInt()}°  ·  wind ${c.windMph.roundToInt()} mph",
+            "$place  ·  ${c.tempC.roundToInt()}°  ·  feels ${c.feelsLikeC.roundToInt()}°  ·  wind ${c.windMph.roundToInt()} mph$aqi",
             color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.clickable(onClick = onSearch),
         )
+        if (viewing != null) {
+            TextButton(onClick = onBackHome, contentPadding = PaddingValues(0.dp)) {
+                Text("Viewing ${viewing.name}  ·  back to my location", fontSize = 13.sp)
+            }
+        }
         Text(
             "Updated ${Instant.ofEpochMilli(b.fetchedAtMillis).atOffset(zone).format(hhmm)}",
             color = muted, fontSize = 12.sp,
