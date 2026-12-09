@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.graphics.Typeface
 import app.mizzle.data.Appearance
+import app.mizzle.data.pollenNow
 import app.mizzle.data.Copy
 import app.mizzle.data.HeadlineFont
 import app.mizzle.data.Section
@@ -302,9 +303,10 @@ private fun Content(
                 }
             }
         }
+        val stale = System.currentTimeMillis() - b.fetchedAtMillis > 15 * 60_000L
         Text(
-            "Updated ${Instant.ofEpochMilli(b.fetchedAtMillis).atOffset(zone).format(hhmm)}",
-            color = muted, fontSize = 12.sp,
+            "Updated ${Instant.ofEpochMilli(b.fetchedAtMillis).atOffset(zone).format(hhmm)}" + if (stale) " · offline, showing saved data" else "",
+            color = if (stale) Color(0xFFFFB300) else muted, fontSize = 12.sp,
         )
 
         if (fallback) {
@@ -473,6 +475,7 @@ private fun DetailsGrid(b: WeatherBundle, zone: ZoneOffset) {
         add("Wind" to "${c.windMph.roundToInt()} mph, gusts ${c.gustMph.roundToInt()}")
         add("UV index" to (c.uv?.let { "${it.roundToInt()} now" } ?: "–") + (today?.uvMax?.let { ", ${it.roundToInt()} max" } ?: ""))
         b.air?.current?.let { add("Air quality" to "$it, ${app.mizzle.data.aqiLabel(it)}") }
+        b.air?.pollenNow(System.currentTimeMillis())?.let { add("Pollen" to "${it.label}${if (it.level > 0) " (${it.type})" else ""}") }
         c.pressureHpa?.let { add("Pressure" to "${it.roundToInt()} hPa") }
         c.visibilityM?.let { add("Visibility" to if (it >= 10_000) "10+ km" else "${(it / 1000.0 * 10).roundToInt() / 10.0} km") }
         c.cloudCover?.let { add("Cloud cover" to "$it%") }

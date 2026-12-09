@@ -62,6 +62,10 @@ import app.mizzle.data.Metric
 import app.mizzle.data.RuleKind
 import app.mizzle.data.RuleSetting
 import app.mizzle.data.Scope
+import app.mizzle.data.ALL_DAYS
+import app.mizzle.data.dayName
+import app.mizzle.data.dayOn
+import app.mizzle.data.daysLabel
 import app.mizzle.data.formatNumber
 import app.mizzle.data.formatTime
 import kotlin.math.roundToInt
@@ -69,12 +73,13 @@ import kotlin.math.roundToInt
 private fun kindColor(k: RuleKind): Color = when (k) {
     RuleKind.DAILY -> Color(0xFFFFB300)
     RuleKind.SEVERE -> Color(0xFFE53935)
-    RuleKind.PRECIP, RuleKind.UMBRELLA -> Color(0xFF1E88FF)
+    RuleKind.PRECIP, RuleKind.RAIN_STOP, RuleKind.UMBRELLA -> Color(0xFF1E88FF)
     RuleKind.THUNDER -> Color(0xFF8E44FF)
     RuleKind.FROST, RuleKind.FREEZING_DAY, RuleKind.SNOW_DAY -> Color(0xFF00B8D9)
     RuleKind.WIND, RuleKind.AIR -> Color(0xFF14B88A)
     RuleKind.HOT_DAY, RuleKind.HEATWAVE -> Color(0xFFFF2D55)
     RuleKind.SUNSCREEN -> Color(0xFFFF6B00)
+    RuleKind.POLLEN -> Color(0xFFC0CA33)
 }
 
 private fun summary(k: RuleKind, r: RuleSetting): String {
@@ -82,6 +87,7 @@ private fun summary(k: RuleKind, r: RuleSetting): String {
     r.time?.let { parts += formatTime(it) } ?: parts.add("Whenever it happens")
     val t = k.threshold
     if (t != null && r.threshold != null) parts += "${t.label.let { l -> if (l.length > 1 && l[1].isUpperCase()) l else l.replaceFirstChar { c -> c.lowercase() } }} ${formatNumber(r.threshold)}${if (t.unit.isEmpty()) "" else if (t.unit.startsWith("°") || t.unit == "%") t.unit else " " + t.unit}"
+    if (k != RuleKind.SEVERE) daysLabel(r.days)?.let { parts += it }
     return parts.joinToString(" · ")
 }
 
@@ -92,7 +98,7 @@ private fun customSummary(c: CustomRule): String {
         Scope.TODAY -> "today, checked at ${formatTime(c.time)}"
         Scope.TOMORROW -> "tomorrow, checked at ${formatTime(c.time)}"
     }
-    return "${c.metric.label} ${if (c.above) "above" else "below"} ${formatNumber(c.value)}$unit, $whenText"
+    return "${c.metric.label} ${if (c.above) "above" else "below"} ${formatNumber(c.value)}$unit, $whenText" + (daysLabel(c.days)?.let { " · $it" } ?: "")
 }
 
 @Composable
@@ -132,7 +138,7 @@ fun AlertsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 color = kindColor(k),
                 title = k.title,
                 description = k.description,
-                detail = if (k.defaultTime != null || k.threshold != null) summary(k, r) else null,
+                detail = if (k.defaultTime != null || k.threshold != null || (k != RuleKind.SEVERE && r.days != ALL_DAYS)) summary(k, r) else null,
                 enabled = r.enabled,
                 onToggle = { vm.saveRule(k, r.copy(enabled = it)) },
                 onDetail = { editing = k },
@@ -230,9 +236,29 @@ private fun ThresholdSlider(label: String, unit: String, value: Float, min: Floa
 }
 
 @Composable
+private fun DayPicker(mask: Int, onChange: (Int) -> Unit) {
+    Text("Days", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (i in 0..6) {
+            FilterChip(
+                selected = dayOn(mask, i + 1),
+                onClick = { onChange(mask xor (1 shl i)) },
+                label = { Text(dayName(i)) },
+            )
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(onClick = { onChange(ALL_DAYS) }) { Text("Every day") }
+        TextButton(onClick = { onChange(31) }) { Text("Weekdays") }
+        TextButton(onClick = { onChange(96) }) { Text("Weekends") }
+    }
+}
+
+@Composable
 private fun RuleDialog(k: RuleKind, r: RuleSetting, onDismiss: () -> Unit, onSave: (RuleSetting) -> Unit) {
     var time by remember { mutableIntStateOf(r.time ?: 0) }
     var threshold by remember { mutableFloatStateOf((r.threshold ?: k.threshold?.default ?: 0.0).toFloat()) }
+    var days by remember { mutableIntStateOf(r.days) }
     var pickingTime by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -248,11 +274,15 @@ private fun RuleDialog(k: RuleKind, r: RuleSetting, onDismiss: () -> Unit, onSav
                     Spacer(Modifier.height(16.dp))
                     ThresholdSlider(t.label, t.unit, threshold, t.min.toFloat(), t.max.toFloat(), t.step.toFloat()) { threshold = it }
                 }
+                if (k != RuleKind.SEVERE) {
+                    Spacer(Modifier.height(12.dp))
+                    DayPicker(days) { days = it }
+                }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                onSave(r.copy(time = if (r.time != null) time else null, threshold = k.threshold?.let { threshold.toDouble() }))
+                onSave(r.copy(time = if (r.time != null) time else null, threshold = k.threshold?.let { threshold.toDouble() }, days = days))
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -273,6 +303,7 @@ private fun CustomRuleDialog(
     var valueText by remember { mutableStateOf(initial?.value?.let { formatNumber(it) } ?: "") }
     var scope by remember { mutableStateOf(initial?.scope ?: Scope.TODAY) }
     var time by remember { mutableIntStateOf(initial?.time ?: (7 * 60 + 30)) }
+    var days by remember { mutableIntStateOf(initial?.days ?: ALL_DAYS) }
     var metricMenu by remember { mutableStateOf(false) }
     var pickingTime by remember { mutableStateOf(false) }
     val value = valueText.replace(',', '.').toDoubleOrNull()
@@ -321,6 +352,8 @@ private fun CustomRuleDialog(
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = { pickingTime = true }) { Text("Check at ${formatTime(time)}") }
                 }
+                Spacer(Modifier.height(8.dp))
+                DayPicker(days) { days = it }
                 if (onDelete != null) {
                     Spacer(Modifier.height(8.dp))
                     TextButton(onClick = onDelete) { Text("Delete this alert", color = Color(0xFFE53935)) }
@@ -334,7 +367,7 @@ private fun CustomRuleDialog(
                     val v = value ?: return@TextButton
                     val n = name.trim().ifBlank { "${metric.label} ${if (above) "above" else "below"} ${formatNumber(v)}" }
                     val base = initial ?: CustomRule(name = n, metric = metric, above = above, value = v, scope = scope, time = time)
-                    onSave(base.copy(name = n, metric = metric, above = above, value = v, scope = scope, time = time))
+                    onSave(base.copy(name = n, metric = metric, above = above, value = v, scope = scope, time = time, days = days))
                 },
             ) { Text("Save") }
         },
