@@ -38,7 +38,11 @@ fun glyphForMood(m: Mood, c: Current): Glyph = when (m) {
     Mood.DRIZZLE -> Glyph.DRIZZLE
     Mood.FOG -> Glyph.FOG
     Mood.SCORCHING, Mood.HOT, Mood.LOVELY -> if (c.isDay) Glyph.SUN else Glyph.MOON
-    else -> glyphFor(c.code, c.isDay)
+    Mood.GREY -> Glyph.CLOUD
+    else -> glyphFor(c.code, c.isDay).let {
+        // Not raining right now, so don't show a wet icon.
+        if (it == Glyph.RAIN || it == Glyph.DRIZZLE || it == Glyph.SNOW || it == Glyph.THUNDER) Glyph.CLOUD else it
+    }
 }
 
 /** Thin line-drawn weather icons. [background] is used to mask shapes behind the cloud. */
