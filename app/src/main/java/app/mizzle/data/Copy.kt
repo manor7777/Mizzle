@@ -564,14 +564,28 @@ object Copy {
 
     /** Picks a line that stays stable for the hour, so it doesn't change on every refresh. */
     fun pick(mood: Mood, sweary: Boolean, minutes: Int?, tempC: Double, gustMph: Double, nowMillis: Long): Line {
-        val pool = if (sweary) swearyLines[mood].orEmpty() + extraSweary[mood].orEmpty()
+        val base = if (sweary) swearyLines[mood].orEmpty() + extraSweary[mood].orEmpty()
         else clean[mood].orEmpty() + extraClean[mood].orEmpty()
-        val seed = (nowMillis / 3_600_000L) * 31 + mood.ordinal
-        var i = Random(seed).nextInt(pool.size)
-        // Never repeat the previous hour's line.
-        if (pool.size > 1 && i == Random(seed - 31).nextInt(pool.size)) i = (i + 1 + Random(seed + 7).nextInt(pool.size - 1)) % pool.size
-        val line = pool[i]
-        return Line(fill(line.headline, minutes, tempC, gustMph), fill(line.sub, minutes, tempC, gustMph))
+        val cores = Combos.cores[mood].orEmpty()
+        val tails = if (sweary) Combos.sweary else Combos.clean
+        val hour = nowMillis / 3_600_000L
+        val line = lineFor(hour, mood, base, cores, tails)
+        // Never repeat the previous hour's headline.
+        val prev = lineFor(hour - 1, mood, base, cores, tails)
+        val chosen = if (line.headline == prev.headline) lineFor(hour + 7919, mood, base, cores, tails) else line
+        return Line(fill(chosen.headline, minutes, tempC, gustMph), fill(chosen.sub, minutes, tempC, gustMph))
+    }
+
+    /** Roughly 40% hand-written lines, 60% opener + ending combos; stable for a given hour. */
+    private fun lineFor(hour: Long, mood: Mood, base: List<Line>, cores: List<String>, tails: List<String>): Line {
+        val rng = Random(hour * 31 + mood.ordinal)
+        val subs = base.map { it.sub }.ifEmpty { listOf("") }
+        if (cores.isEmpty() || base.isEmpty() || rng.nextInt(100) < 40) {
+            return base.ifEmpty { clean.getValue(Mood.MEH) }[rng.nextInt(base.ifEmpty { clean.getValue(Mood.MEH) }.size)]
+        }
+        val core = cores[rng.nextInt(cores.size)]
+        val tail = tails[rng.nextInt(tails.size)]
+        return Line(if (tail.isEmpty()) core else "$core $tail", subs[rng.nextInt(subs.size)])
     }
 
     fun fill(s: String, minutes: Int?, tempC: Double, gustMph: Double): String = s
