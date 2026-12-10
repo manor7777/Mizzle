@@ -10,6 +10,6 @@ class MizzleApp : Application() {
         app.mizzle.data.Http.init(this)
         Notifier.ensureChannel(this)
         AlertWorker.schedule(this)
-        app.mizzle.work.Alarms.schedule(this)
+        app.mizzle.work.Alarms.ensureScheduled(this)
     }
 }

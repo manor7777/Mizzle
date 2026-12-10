@@ -8,11 +8,13 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import app.mizzle.data.Keys
 import app.mizzle.data.Locator
 import app.mizzle.data.WeatherRepository
 import app.mizzle.data.alertConfig
 import app.mizzle.data.editPrefs
+import app.mizzle.data.prefs
 import app.mizzle.data.settings
 import app.mizzle.widget.WidgetConfig
 import app.mizzle.widget.WidgetData
@@ -26,6 +28,10 @@ import java.util.concurrent.TimeUnit
 /**
  * Runs about every 15 minutes (and more often while rain is due): refreshes widgets and sends alerts.
  * Also runs on demand when a widget is tapped in "refresh only" mode.
+ *
+ * Both the periodic job and the Doze alarm ([Alarms]) start it. Those two are marked [KEY_BACKGROUND] and
+ * skip the run if the weather was checked in the last [MIN_GAP_MS], so the check happens about every
+ * 15 minutes rather than twice as often. Taps and the "rain is due" jobs always run.
  */
 class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = lock.withLock { run() }
@@ -45,17 +51,23 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
 
     private suspend fun run(): Result {
         val ctx = applicationContext
+        if (inputData.getBoolean(KEY_BACKGROUND, false) &&
+            !shouldRun(ctx.prefs()[Keys.LAST_CHECK], System.currentTimeMillis())
+        ) return Result.success()
         try {
             val s = ctx.settings()
             val loc = Locator.lastKnown(ctx)
             val lat = loc?.latitude ?: s.lat
             val lon = loc?.longitude ?: s.lon
             val fresh = ArrayList<WidgetData>()
+            // No location yet counts as a completed check: there is nothing to load.
+            var loaded = lat == null || lon == null
 
             if (lat != null && lon != null) {
                 val bundle = attempt { WeatherRepository.load(lat, lon, s.tomorrowKey) }.getOrNull()
                 if (bundle != null) {
-                    WidgetRefresher.cacheHome(ctx, bundle, s)
+                    loaded = true
+                    WidgetRefresher.cacheHome(ctx, bundle, s, redraw = false)
                     ctx.widgetData(WidgetConfig.HOME)?.let { fresh += it }
                     if (s.alerts && System.currentTimeMillis() - bundle.fetchedAtMillis < 30 * 60_000L) Alerts.evaluate(ctx, bundle, s, ctx.alertConfig())
                 } else if (runAttemptCount < 2) {
@@ -64,9 +76,11 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             }
             fresh += WidgetRefresher.refreshPlaces(ctx, s)
             WidgetRefresher.scheduleSoon(ctx, fresh)
+            if (loaded) ctx.editPrefs { it[Keys.LAST_CHECK] = System.currentTimeMillis() }
             return Result.success()
         } finally {
             ctx.editPrefs { it[Keys.WIDGET_REFRESHING] = false }
+            // The only redraw of the run: picks up new home and place data and clears "Updating…".
             WidgetRefresher.redraw(ctx)
         }
     }
@@ -75,12 +89,25 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         /** The periodic, "soon" and "tap" jobs share alert history, so they must not overlap. */
         private val lock = Mutex()
 
+        /** Input flag for the periodic job and the alarm: skip if the weather was checked recently. */
+        const val KEY_BACKGROUND = "background"
+
+        /** Less than the 15-minute interval, so a slightly early run of either trigger still goes ahead. */
+        const val MIN_GAP_MS = 10 * 60_000L
+
+        /** Whether a background run should go ahead, given when the last one finished. */
+        fun shouldRun(lastCheck: Long?, now: Long): Boolean =
+            lastCheck == null || now - lastCheck !in 0 until MIN_GAP_MS
+
+        val backgroundInput get() = workDataOf(KEY_BACKGROUND to true)
+
         fun schedule(ctx: Context) {
             val req = PeriodicWorkRequestBuilder<AlertWorker>(15, TimeUnit.MINUTES)
+                .setInputData(backgroundInput)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
             WorkManager.getInstance(ctx)
-                .enqueueUniquePeriodicWork("mizzle-alerts", ExistingPeriodicWorkPolicy.KEEP, req)
+                .enqueueUniquePeriodicWork("mizzle-alerts", ExistingPeriodicWorkPolicy.UPDATE, req)
         }
     }
 }

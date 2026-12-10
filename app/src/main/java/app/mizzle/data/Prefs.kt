@@ -27,6 +27,9 @@ object Keys {
     val SEEN_WARNINGS = stringSetPreferencesKey("seen_warnings")
 
     val WIDGET_REFRESHING = booleanPreferencesKey("w_refreshing")
+
+    /** When the background check last loaded the weather (millis), so the alarm and WorkManager don't both run it. */
+    val LAST_CHECK = longPreferencesKey("last_check")
 }
 
 data class Settings(
