@@ -74,7 +74,7 @@ object Http {
         for (attempt in 0..1) {
             try {
                 val body = fetch(url, headers)
-                if (f != null) withContext(Dispatchers.IO) { runCatching { f.writeText(body) } }
+                if (f != null) withContext(Dispatchers.IO) { runCatching { writeAtomically(f, body) } }
                 return body
             } catch (e: CancellationException) {
                 throw e
@@ -92,6 +92,20 @@ object Http {
     }
 
     private suspend fun read(f: File): String = withContext(Dispatchers.IO) { f.readText() }
+
+    /**
+     * The app and the widget job can read the same cache file at once. Write to a temp file in the same
+     * directory and rename it over the old one, so a reader sees either the old copy or the new one, never half.
+     */
+    private fun writeAtomically(f: File, text: String) {
+        val tmp = File.createTempFile(f.name, ".tmp", f.parentFile)
+        try {
+            tmp.writeText(text)
+            if (!tmp.renameTo(f)) throw IOException("rename failed")
+        } finally {
+            tmp.delete() // no-op once renamed
+        }
+    }
 
     private suspend fun fetch(url: String, headers: Map<String, String>): String = withContext(Dispatchers.IO) {
         val conn = URL(url).openConnection() as HttpURLConnection
