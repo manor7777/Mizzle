@@ -90,12 +90,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var lastLoaded = 0L
     private var refreshJob: Job? = null
 
+    /** A refresh asked for while one was running: run once more when it finishes (e.g. a new API key). */
+    private var followUp = false
+    private var followUpForce = false
+
     fun refreshIfStale() {
         if (System.currentTimeMillis() - lastLoaded > 10 * 60_000L && !_refreshing.value) refresh()
     }
 
     fun refresh(force: Boolean = false) {
-        if (_refreshing.value) return
+        if (_refreshing.value) {
+            followUp = true
+            followUpForce = followUpForce || force
+            return
+        }
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             _refreshing.value = true
             _transientError.value = null
@@ -151,7 +159,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (_state.value is UiState.Ready) _transientError.value = msg else _state.value = UiState.Error(msg)
             } finally {
                 // A newer refresh may have taken over; only the current one clears the flag.
-                if (refreshJob === coroutineContext[Job]) _refreshing.value = false
+                if (refreshJob === coroutineContext[Job]) {
+                    _refreshing.value = false
+                    if (followUp) {
+                        val again = followUpForce
+                        followUp = false
+                        followUpForce = false
+                        refresh(again)
+                    }
+                }
             }
         }
         refreshJob = job
@@ -195,6 +211,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Drop any refresh still running for the previous place.
         refreshJob?.cancel()
         _refreshing.value = false
+        followUp = false
+        followUpForce = false
         if (place != null) viewModelScope.launch { ctx.addRecentPlace(place, recentPlaces.value) }
         _state.value = UiState.Loading
         lastLoaded = 0
