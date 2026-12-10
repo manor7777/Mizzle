@@ -16,6 +16,8 @@ import app.mizzle.data.RuleKind
 import app.mizzle.data.Scope
 import app.mizzle.data.Settings
 import app.mizzle.data.Warning
+import app.mizzle.data.ALL_DAYS
+import app.mizzle.data.RuleSetting
 import app.mizzle.data.dayOn
 import app.mizzle.data.pollenNow
 import app.mizzle.data.POLLEN_LEVELS
@@ -36,7 +38,7 @@ import kotlin.math.roundToInt
 
 /**
  * Runs every ~15 minutes from [AlertWorker]. Timed alerts fire on the first run at or after
- * their time (up to 4 hours late, e.g. if the phone was off), once per day.
+ * their time (up to 4 hours late, e.g. if the phone was off, even past midnight), once per day.
  * "Whenever" alerts use a cooldown so they don't nag.
  */
 class AlertEngine(
@@ -61,10 +63,11 @@ class AlertEngine(
     private fun fired(id: String): String? = writes[id] ?: p[firedKey(id)]
     private fun mark(id: String, v: String) { writes[id] = v }
 
-    private fun dueToday(id: String, time: Int?): Boolean {
-        val t = time ?: return false
-        return minuteOfDay >= t && minuteOfDay < t + 240 && fired(id) != today.toString()
-    }
+    /** The day whose timed alert is due now (today, or yesterday if running late past midnight), else null. */
+    private fun due(id: String, time: Int?, days: Int = ALL_DAYS): LocalDate? =
+        dueOccurrence(today, minuteOfDay, time, fired(id), days)
+
+    private fun due(id: String, r: RuleSetting) = due(id, r.time, r.days)
 
     private fun cooledDown(id: String, hours: Int): Boolean =
         now - (fired(id)?.toLongOrNull() ?: 0L) > hours * HOUR
@@ -81,12 +84,15 @@ class AlertEngine(
     /** The rule's settings if it's on and allowed to run today, else null. */
     private fun rule(k: RuleKind) = cfg.of(k).takeIf { it.enabled && dayOn(it.days, today.dayOfWeek.value) }
 
+    /** A timed rule's settings if it's on. [due] checks the day, which may be yesterday's when it's running late. */
+    private fun timed(k: RuleKind) = cfg.of(k).takeIf { it.enabled }
+
     private fun notify(id: Int, kind: AlertKind, vars: Map<String, String>) =
         Notifier.show(ctx, id, Copy.alert(kind, s.sweary, vars, now))
 
     suspend fun run() {
         builtIns()
-        cfg.custom.filter { it.enabled && dayOn(it.days, today.dayOfWeek.value) }.forEach { custom(it) }
+        cfg.custom.filter { it.enabled }.forEach { custom(it) }
         if (writes.isNotEmpty()) ctx.editPrefs { e -> writes.forEach { (k, v) -> e[firedKey(k)] = v } }
     }
 
@@ -94,9 +100,10 @@ class AlertEngine(
         val days = b.forecast.days
 
         // Daily forecast
-        rule(RuleKind.DAILY)?.let { r ->
+        timed(RuleKind.DAILY)?.let { r ->
             val d = days.firstOrNull() ?: return@let
-            if (dueToday("DAILY", r.time)) {
+            val on = due("DAILY", r)
+            if (on != null) {
                 val day = daytime(today)
                 val wet = day.firstOrNull { (it.precipProbability ?: 0) >= 50 }
                 val rainBit = when {
@@ -112,7 +119,7 @@ class AlertEngine(
                     "min" to d.minC.roundToInt().toString(),
                     "summary" to rainBit + windBit + uvBit,
                 ))
-                mark("DAILY", today.toString())
+                mark("DAILY", on.toString())
             }
         }
 
@@ -157,35 +164,35 @@ class AlertEngine(
         }
 
         // Umbrella
-        rule(RuleKind.UMBRELLA)?.let { r ->
-            if (!dueToday("UMBRELLA", r.time)) return@let
+        timed(RuleKind.UMBRELLA)?.let { r ->
+            val on = due("UMBRELLA", r) ?: return@let
             val day = daytime(today)
             val peak = day.maxByOrNull { it.precipProbability ?: 0 } ?: return@let
             val pp = peak.precipProbability ?: 0
             if (pp >= (r.threshold ?: 60.0)) {
                 notify(14, AlertKind.UMBRELLA, mapOf("p" to pp.toString(), "time" to hhmm(peak.timeMillis)))
             }
-            mark("UMBRELLA", today.toString())
+            mark("UMBRELLA", on.toString())
         }
 
         // Frost tonight
-        rule(RuleKind.FROST)?.let { r ->
-            if (!dueToday("FROST", r.time)) return@let
+        timed(RuleKind.FROST)?.let { r ->
+            val on = due("FROST", r) ?: return@let
             val low = b.forecast.hours.filter { it.timeMillis in now..(now + 15 * HOUR) }.minOfOrNull { it.tempC }
             if (low != null && low <= (r.threshold ?: 0.0)) {
                 notify(15, AlertKind.FROST, mapOf("t" to low.roundToInt().toString()))
             }
-            mark("FROST", today.toString())
+            mark("FROST", on.toString())
         }
 
         // Freezing all day
-        rule(RuleKind.FREEZING_DAY)?.let { r ->
-            if (!dueToday("FREEZING_DAY", r.time)) return@let
+        timed(RuleKind.FREEZING_DAY)?.let { r ->
+            val on = due("FREEZING_DAY", r) ?: return@let
             val high = daytime(today).maxOfOrNull { it.tempC } ?: days.firstOrNull()?.maxC
             if (high != null && high <= (r.threshold ?: 0.0)) {
                 notify(16, AlertKind.FREEZING_DAY, mapOf("t" to high.roundToInt().toString()))
             }
-            mark("FREEZING_DAY", today.toString())
+            mark("FREEZING_DAY", on.toString())
         }
 
         // High winds in the next 6 hours
@@ -199,17 +206,17 @@ class AlertEngine(
         }
 
         // Hot day
-        rule(RuleKind.HOT_DAY)?.let { r ->
-            if (!dueToday("HOT_DAY", r.time)) return@let
+        timed(RuleKind.HOT_DAY)?.let { r ->
+            val on = due("HOT_DAY", r) ?: return@let
             val max = days.firstOrNull()?.maxC ?: return@let
             if (max >= (r.threshold ?: 27.0)) notify(18, AlertKind.HOT_DAY, mapOf("t" to max.roundToInt().toString()))
-            mark("HOT_DAY", today.toString())
+            mark("HOT_DAY", on.toString())
         }
 
         // Heatwave: 3+ days in a row at or above the threshold. Once per heatwave.
-        rule(RuleKind.HEATWAVE)?.let { r ->
-            if (!dueToday("HEATWAVE_CHECK", r.time)) return@let
-            mark("HEATWAVE_CHECK", today.toString())
+        timed(RuleKind.HEATWAVE)?.let { r ->
+            val on = due("HEATWAVE_CHECK", r) ?: return@let
+            mark("HEATWAVE_CHECK", on.toString())
             val thr = r.threshold ?: 25.0
             var start = -1
             var len = 0
@@ -237,19 +244,19 @@ class AlertEngine(
         }
 
         // Sunscreen
-        rule(RuleKind.SUNSCREEN)?.let { r ->
-            if (!dueToday("SUNSCREEN", r.time)) return@let
+        timed(RuleKind.SUNSCREEN)?.let { r ->
+            val on = due("SUNSCREEN", r) ?: return@let
             val peak = daytime(today).maxByOrNull { it.uv }
             val uv = peak?.uv ?: days.firstOrNull()?.uvMax ?: return@let
             if (uv >= (r.threshold ?: 6.0)) {
                 notify(20, AlertKind.SUNSCREEN, mapOf("uv" to uv.roundToInt().toString(), "time" to (peak?.let { hhmm(it.timeMillis) } ?: "midday")))
             }
-            mark("SUNSCREEN", today.toString())
+            mark("SUNSCREEN", on.toString())
         }
 
         // Air quality
-        rule(RuleKind.AIR)?.let { r ->
-            if (!dueToday("AIR", r.time)) return@let
+        timed(RuleKind.AIR)?.let { r ->
+            val on = due("AIR", r) ?: return@let
             val air = b.air ?: return@let
             val upcoming = air.hourly.filter { (t, _) -> t in now..(now + 14 * HOUR) }
             val peak = upcoming.maxByOrNull { it.second }
@@ -257,29 +264,29 @@ class AlertEngine(
             if (v >= (r.threshold ?: 60.0)) {
                 notify(21, AlertKind.AIR, mapOf("aqi" to v.toString(), "label" to aqiLabel(v), "time" to (peak?.let { hhmm(it.first) } ?: "now")))
             }
-            mark("AIR", today.toString())
+            mark("AIR", on.toString())
         }
 
         // Pollen
-        rule(RuleKind.POLLEN)?.let { r ->
-            if (!dueToday("POLLEN", r.time)) return@let
+        timed(RuleKind.POLLEN)?.let { r ->
+            val on = due("POLLEN", r) ?: return@let
             val air = b.air ?: return@let
             val peak = air.pollen.filter { it.t in (now - HOUR)..(now + 12 * HOUR) }.maxByOrNull { it.reading().level }
             val reading = peak?.reading()
             if (peak != null && reading != null && reading.level >= (r.threshold ?: 2.0).toInt()) {
                 notify(24, AlertKind.POLLEN, mapOf("level" to POLLEN_LEVELS[reading.level].lowercase(), "type" to reading.type.replaceFirstChar { it.uppercase() }, "time" to hhmm(peak.t)))
             }
-            mark("POLLEN", today.toString())
+            mark("POLLEN", on.toString())
         }
 
         // Snow day tomorrow
-        rule(RuleKind.SNOW_DAY)?.let { r ->
-            if (!dueToday("SNOW_DAY", r.time)) return@let
+        timed(RuleKind.SNOW_DAY)?.let { r ->
+            val on = due("SNOW_DAY", r) ?: return@let
             val tomorrow = days.getOrNull(1) ?: return@let
             if (tomorrow.snowCm >= (r.threshold ?: 1.0)) {
                 notify(22, AlertKind.SNOW_DAY, mapOf("cm" to formatNumber(Math.round(tomorrow.snowCm * 10) / 10.0)))
             }
-            mark("SNOW_DAY", today.toString())
+            mark("SNOW_DAY", on.toString())
         }
 
         // Met Office warnings
@@ -287,7 +294,7 @@ class AlertEngine(
             val seen = p[Keys.SEEN_WARNINGS] ?: emptySet()
             val fresh = b.warnings.filter { it.id !in seen && isRelevant(it, s) }
             fresh.take(MAX_WARNINGS).forEach { w ->
-                notify(1000 + (w.id.hashCode() and 0xffff), AlertKind.WARNING, mapOf("title" to w.title, "body" to w.description.take(300)))
+                notify(warningNotificationId(w.id), AlertKind.WARNING, mapOf("title" to w.title, "body" to w.description.take(300)))
             }
             handledWarnings = handledWarnings - fresh.drop(MAX_WARNINGS).map { it.id }.toSet()
         }
@@ -295,12 +302,14 @@ class AlertEngine(
 
     private fun custom(r: CustomRule) {
         val id = "C_${r.id}"
+        // For timed rules, the day the alert belongs to (yesterday's if it's running late past midnight).
+        val on = if (r.scope == Scope.NEXT_12H) null else due(id, r.time, r.days) ?: return
         val hours = when (r.scope) {
-            Scope.NEXT_12H -> if (cooledDown(id, 12)) next(12) else return
-            Scope.TODAY -> if (dueToday(id, r.time)) daytime(today) else return
-            Scope.TOMORROW -> if (dueToday(id, r.time)) daytime(today.plusDays(1)) else return
+            Scope.NEXT_12H -> if (dayOn(r.days, today.dayOfWeek.value) && cooledDown(id, 12)) next(12) else return
+            Scope.TODAY -> daytime(on!!)
+            Scope.TOMORROW -> daytime(on!!.plusDays(1))
         }
-        if (r.scope != Scope.NEXT_12H) mark(id, today.toString())
+        if (on != null) mark(id, on.toString())
         val values = hours.mapNotNull { h -> r.metric.of(h, b.air)?.let { h to it } }
         val hit = if (r.above) values.filter { it.second >= r.value }.maxByOrNull { it.second }
         else values.filter { it.second <= r.value }.minByOrNull { it.second }
@@ -312,7 +321,7 @@ class AlertEngine(
             else -> "around ${hhmm(h.timeMillis)}"
         }
         val detail = "${r.metric.label} ${if (r.above) "up to" else "down to"} ${formatNumber(Math.round(v * 10) / 10.0)}$unit $whenText."
-        notify(500 + (r.id.hashCode() and 0xfff), AlertKind.CUSTOM, mapOf("name" to r.name, "detail" to detail))
+        notify(customNotificationId(r.id), AlertKind.CUSTOM, mapOf("name" to r.name, "detail" to detail))
         if (r.scope == Scope.NEXT_12H) mark(id, now.toString())
     }
 
