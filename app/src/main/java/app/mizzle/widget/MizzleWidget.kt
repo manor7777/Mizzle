@@ -1,8 +1,16 @@
 package app.mizzle.widget
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,6 +32,8 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
+import androidx.glance.layout.ContentScale
+import androidx.glance.LocalContext
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.fillMaxHeight
@@ -169,9 +179,26 @@ private fun WidgetContent(cfg: WidgetConfig, d: WidgetData?, sweary: Boolean, ap
     val scale = cfg.text.scale
     val now = System.currentTimeMillis()
 
-    Box(
-        GlanceModifier.fillMaxSize().background(pal.bg).cornerRadius(20.dp).clickable(tap).padding(12.dp),
-    ) {
+    val density = LocalContext.current.resources.displayMetrics.density
+    val rainColor = if (d?.rainSnow == true) Color(0xFF00B8D9) else Accents.Rain
+    val graphOn = d != null && cfg.showRainBars && d.points.isNotEmpty() && w >= 130 && h >= 70
+    val labelsOn = graphOn && h >= 110
+
+    Box(GlanceModifier.fillMaxSize().background(pal.bg).cornerRadius(20.dp).clickable(tap)) {
+        if (graphOn && d != null) {
+            Image(
+                provider = ImageProvider(rainBackdrop(d, now, cfg.rainMinutes, w, h, density, rainColor.toArgb(), labelsOn)),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = GlanceModifier.fillMaxSize(),
+            )
+        }
+        if (labelsOn) {
+            Box(GlanceModifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 5.dp), contentAlignment = Alignment.BottomStart) {
+                RainLabels(cfg.rainMinutes, pal)
+            }
+        }
+        Box(GlanceModifier.fillMaxSize().padding(12.dp)) {
         if (d == null) {
             Text(
                 if (refreshing) "Updating…" else "Open Mizzle or tap to load the weather.",
@@ -210,7 +237,7 @@ private fun WidgetContent(cfg: WidgetConfig, d: WidgetData?, sweary: Boolean, ap
         // Height budget (dp) decides what fits, in priority order.
         var budget = h - 24f
         val dateH = 22f * scale
-        val showDate = cfg.showDate && budget >= 90
+        val showDate = cfg.showDate && budget >= 76
         if (showDate) budget -= dateH
         val headerH = 26f
         val headSize = ((w / 13f).coerceIn(15f, 30f) * scale)
@@ -223,12 +250,10 @@ private fun WidgetContent(cfg: WidgetConfig, d: WidgetData?, sweary: Boolean, ap
             else -> 1
         }
         budget -= headLines * headLine
-        val rainLine = cfg.showRainSentence && rainText(d, now) != null && budget >= 18 * scale
+        val rainLine = cfg.showRainSentence && rainText(d, now) != null && budget >= 14 * scale
         if (rainLine) budget -= 20 * scale
-        val subLine = cfg.showSubtitle && cfg.showHeadline && budget >= 18 * scale
-        if (subLine) budget -= 18 * scale
-        val barsShown = cfg.showRainBars && d.points.isNotEmpty() && budget >= 54
-        if (barsShown) budget -= 54
+        val subLine = cfg.showSubtitle && cfg.showHeadline && budget >= 14 * scale
+        if (subLine) budget -= 16 * scale
         val hourlyShown = cfg.showHourly && d.hours.isNotEmpty() && budget >= 70 * scale
         if (hourlyShown) budget -= 70 * scale
         val dailyRows = if (cfg.showDaily) min(d.days.size, (budget / (24 * scale)).toInt()) else 0
@@ -282,9 +307,9 @@ private fun WidgetContent(cfg: WidgetConfig, d: WidgetData?, sweary: Boolean, ap
                     modifier = GlanceModifier.padding(top = 2.dp),
                 )
             }
-            if (barsShown) RainBars(d, now, cfg.rainMinutes, w, pal)
             if (hourlyShown) Hourly(d, w, scale, pal)
             if (dailyRows > 0) Daily(d, dailyRows, scale, pal)
+        }
         }
     }
 }
@@ -300,42 +325,85 @@ private fun GlyphImage(glyph: Glyph, tint: ColorProvider, size: Dp) {
 }
 
 @Composable
-private fun RainBars(d: WidgetData, now: Long, rangeMin: Int, w: Float, pal: Palette) {
-    val n = when { w >= 300 -> 24; w >= 200 -> 18; else -> 12 }
-    val values = bars(d, now, rangeMin, n)
-    val color = ColorProvider(if (d.rainSnow) Color(0xFF00B8D9) else Accents.Rain)
-    val barH = 34f
-    Column(GlanceModifier.fillMaxWidth().padding(top = 6.dp)) {
-        // Widgets allow at most 10 children per row, so bars go in groups of 6.
-        Row(GlanceModifier.fillMaxWidth().height(barH.dp), verticalAlignment = Alignment.Bottom) {
-            values.chunked(6).forEach { group ->
-                Row(GlanceModifier.defaultWeight().fillMaxHeight(), verticalAlignment = Alignment.Bottom) {
-                    group.forEach { v ->
-                        val frac = if (v < 0.2) 0f else max(sqrt(min(v, 8.0) / 8.0).toFloat(), 0.1f)
-                        Box(GlanceModifier.defaultWeight().fillMaxHeight().padding(horizontal = 1.dp), contentAlignment = Alignment.BottomCenter) {
-                            if (frac > 0f) Box(GlanceModifier.fillMaxWidth().height((barH * frac).dp).background(color).cornerRadius(2.dp)) {}
-                            else Box(GlanceModifier.fillMaxWidth().height(1.dp).background(pal.muted)) {}
-                        }
-                    }
-                }
-            }
-        }
-        Row(GlanceModifier.fillMaxWidth()) {
-            val labels = when (rangeMin) {
-                60 -> listOf("Now", "+30", "+1h")
-                120 -> listOf("Now", "+1h", "+2h")
-                180 -> listOf("Now", "+1h", "+2h", "+3h")
-                else -> listOf("Now", "+2h", "+4h", "+6h")
-            }
-            labels.forEachIndexed { i, l ->
-                Text(
-                    l,
-                    style = TextStyle(color = pal.muted, fontSize = 10.sp),
-                    modifier = if (i < labels.lastIndex) GlanceModifier.defaultWeight() else GlanceModifier,
-                )
-            }
+private fun RainLabels(rangeMin: Int, pal: Palette) {
+    val labels = when (rangeMin) {
+        60 -> listOf("Now", "+30m", "+1h")
+        120 -> listOf("Now", "+1h", "+2h")
+        180 -> listOf("Now", "+1h", "+2h", "+3h")
+        else -> listOf("Now", "+2h", "+4h", "+6h")
+    }
+    Row(GlanceModifier.fillMaxWidth()) {
+        labels.forEachIndexed { i, l ->
+            Text(
+                l,
+                style = TextStyle(color = pal.muted, fontSize = 10.sp),
+                modifier = if (i < labels.lastIndex) GlanceModifier.defaultWeight() else GlanceModifier,
+            )
         }
     }
+}
+
+/**
+ * Smooth filled rain-intensity curve drawn to a bitmap that sits behind the widget's text.
+ * It costs no layout space, so the text can use the whole widget.
+ */
+private fun rainBackdrop(d: WidgetData, now: Long, rangeMin: Int, wDp: Float, hDp: Float, density: Float, color: Int, labels: Boolean): Bitmap {
+    val k = min(density, 640f / max(wDp, hDp)).coerceAtLeast(0.5f)
+    val W = (wDp * k).roundToInt().coerceAtLeast(2)
+    val H = (hDp * k).roundToInt().coerceAtLeast(2)
+    val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    // Round the bottom corners to match the widget.
+    val clip = Path().apply { addRoundRect(RectF(0f, 0f, W.toFloat(), H.toFloat()), 20f * k, 20f * k, Path.Direction.CW) }
+    c.clipPath(clip)
+
+    val base = H - (if (labels) 22f else 8f) * k
+    val maxH = (H * 0.62f).coerceAtMost(base - 4f * k)
+    val n = 48
+    val raw = bars(d, now, rangeMin, n)
+    // Light smoothing so it reads as a curve rather than steps.
+    val v = raw.indices.map { i ->
+        val a = raw.getOrElse(i - 1) { raw[i] }; val b = raw[i]; val cc = raw.getOrElse(i + 1) { raw[i] }
+        (a + 2 * b + cc) / 4.0
+    }
+    val xs = FloatArray(n) { it * W / (n - 1f) }
+    val ys = FloatArray(n) { i ->
+        val x = v[i]
+        val frac = if (x < 0.05) 0f else max(sqrt(min(x, 6.0) / 6.0).toFloat(), 0.06f)
+        base - maxH * frac
+    }
+
+    val line = Path()
+    line.moveTo(xs[0], ys[0])
+    for (i in 1 until n) {
+        val mx = (xs[i - 1] + xs[i]) / 2f
+        val my = (ys[i - 1] + ys[i]) / 2f
+        line.quadTo(xs[i - 1], ys[i - 1], mx, my)
+    }
+    line.lineTo(xs[n - 1], ys[n - 1])
+    val fill = Path(line).apply { lineTo(W.toFloat(), H.toFloat()); lineTo(0f, H.toFloat()); close() }
+
+    val top = ys.min()
+    val wet = top < base - 1f
+    if (wet) {
+        c.drawPath(fill, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, top, 0f, H.toFloat(), (color and 0x00FFFFFF) or (0x88 shl 24), (color and 0x00FFFFFF) or (0x10 shl 24), Shader.TileMode.CLAMP)
+        })
+        c.drawPath(line, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 2f * k; strokeCap = Paint.Cap.ROUND
+            this.color = (color and 0x00FFFFFF) or (0xF0 shl 24)
+        })
+    }
+    // Hour gridlines and baseline.
+    val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = (color and 0x00FFFFFF) or (0x30 shl 24); strokeWidth = 1f * k }
+    var m = 60
+    while (m < rangeMin) {
+        val x = W * m / rangeMin.toFloat()
+        c.drawLine(x, base - maxH * 0.35f, x, base, grid)
+        m += 60
+    }
+    c.drawLine(0f, base, W.toFloat(), base, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = (color and 0x00FFFFFF) or (0x50 shl 24); strokeWidth = 1f * k })
+    return bmp
 }
 
 @Composable
