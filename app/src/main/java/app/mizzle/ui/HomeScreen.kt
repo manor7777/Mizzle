@@ -271,7 +271,7 @@ private fun Content(
             }
         }
 
-        Spacer(Modifier.height(if (ap.compactHeader) 16.dp else 56.dp))
+        Spacer(Modifier.height(16.dp))
         val base = if (Copy.plain(line.headline).length > 28) 44f else 54f
         Text(
             accentText(line.headline, accent),

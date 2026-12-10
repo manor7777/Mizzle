@@ -111,7 +111,6 @@ fun AppearanceScreen(vm: MainViewModel, onBack: () -> Unit) {
             Text("Font", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Chips(HeadlineFont.values().toList(), a.font, { it.label }) { set(a.copy(font = it)) }
             Toggle("Show the line under the headline", a.showSubtitle) { set(a.copy(showSubtitle = it)) }
-            Toggle("Compact top (less space above the headline)", a.compactHeader) { set(a.copy(compactHeader = it)) }
         }
 
         Group("Rain chart") {
