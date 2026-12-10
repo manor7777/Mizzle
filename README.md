@@ -59,6 +59,8 @@ Most weather apps bury the one thing you actually want to know. Mizzle puts it f
 
 Every alert has its own on/off switch, time and threshold.
 
+Mizzle checks the weather about every 15 minutes, even while the phone is asleep. If a timed alert is missed (say the phone was off), it still arrives up to 4 hours late, even if that runs past midnight, and never twice.
+
 ### 📱 A widget that fits anywhere
 - **Fully resizable**: from a tiny icon-and-temperature to a full dashboard with rain bars, hourly and daily forecasts.
 - **Per-widget settings**: location, theme (including transparent), opacity, text size and what to show.
