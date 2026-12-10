@@ -19,20 +19,30 @@ object Alarms {
     private const val INTERVAL_MS = 15 * 60_000L
     const val ACTION = "app.mizzle.CHECK"
 
-    private fun pending(ctx: Context) = PendingIntent.getBroadcast(
-        ctx, 4242, Intent(ctx, AlarmReceiver::class.java).setAction(ACTION),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
+    private fun pending(ctx: Context, flags: Int = PendingIntent.FLAG_UPDATE_CURRENT): PendingIntent? =
+        PendingIntent.getBroadcast(
+            ctx, 4242, Intent(ctx, AlarmReceiver::class.java).setAction(ACTION),
+            PendingIntent.FLAG_IMMUTABLE or flags,
+        )
+
+    /**
+     * Called on every app start: arms the alarm only if none is pending. Re-arming each time would push
+     * the next check another 15 minutes out, and frequent app starts could stop it ever firing.
+     */
+    fun ensureScheduled(ctx: Context) {
+        if (pending(ctx, PendingIntent.FLAG_NO_CREATE) == null) schedule(ctx)
+    }
 
     fun schedule(ctx: Context, delayMs: Long = INTERVAL_MS) {
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
         runCatching {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + delayMs, pending(ctx))
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + delayMs, pending(ctx)!!)
         }
     }
 
     fun checkNow(ctx: Context) {
         val req = OneTimeWorkRequestBuilder<AlertWorker>()
+            .setInputData(AlertWorker.backgroundInput)
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .build()
         WorkManager.getInstance(ctx).enqueueUniqueWork("mizzle-alarm", ExistingWorkPolicy.KEEP, req)

@@ -30,10 +30,10 @@ object WidgetRefresher {
         mgr.getGlanceIds(MizzleWidget::class.java).map { mgr.getAppWidgetId(it) }
     }.getOrDefault(emptyList())
 
-    /** Cache home weather for widgets set to "my location" and redraw everything. */
-    suspend fun cacheHome(ctx: Context, b: WeatherBundle, s: Settings) {
+    /** Cache home weather for widgets set to "my location", and redraw everything unless the caller will. */
+    suspend fun cacheHome(ctx: Context, b: WeatherBundle, s: Settings, redraw: Boolean = true) {
         ctx.saveWidgetData(WidgetConfig.HOME, WidgetData.from(b, s.place ?: "Here"))
-        redraw(ctx)
+        if (redraw) redraw(ctx)
     }
 
     /** Fetch weather for every saved place that a widget is showing. */
