@@ -19,6 +19,7 @@ import app.mizzle.data.Line
 
 object Notifier {
     private const val CHANNEL = "weather_alerts"
+    const val SYNC_CHANNEL = "weather_sync"
 
     fun ensureChannel(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -26,6 +27,7 @@ object Notifier {
             description = "Rain, snow, heat, frost, wind and Met Office warnings"
         }
         nm.createNotificationChannel(ch)
+        nm.createNotificationChannel(NotificationChannel(SYNC_CHANNEL, "Background checks", NotificationManager.IMPORTANCE_MIN))
     }
 
     fun canNotify(ctx: Context): Boolean =

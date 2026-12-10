@@ -30,6 +30,19 @@ import java.util.concurrent.TimeUnit
 class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = lock.withLock { run() }
 
+    /** Needed for expedited work on Android 11 and older. */
+    override suspend fun getForegroundInfo(): androidx.work.ForegroundInfo {
+        val ctx = applicationContext
+        Notifier.ensureChannel(ctx)
+        val n = androidx.core.app.NotificationCompat.Builder(ctx, Notifier.SYNC_CHANNEL)
+            .setSmallIcon(app.mizzle.R.drawable.ic_stat_mizzle)
+            .setContentTitle("Checking the weather")
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MIN)
+            .setOngoing(true)
+            .build()
+        return androidx.work.ForegroundInfo(7, n)
+    }
+
     private suspend fun run(): Result {
         val ctx = applicationContext
         try {
