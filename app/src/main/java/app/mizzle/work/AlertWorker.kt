@@ -68,6 +68,8 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 return@withLock true
             }
             var outcome = "unfinished"
+            // True when the network failed and the weather came from an old cache: not a real check.
+            var stale = false
             try {
                 val s = ctx.settings()
                 val loc = Locator.lastKnown(ctx)
@@ -82,7 +84,8 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                     if (bundle != null) {
                         loaded = true
                         val age = (System.currentTimeMillis() - bundle.fetchedAtMillis) / 60_000L
-                        outcome = if (age < 3) "ok, fresh data" else "NO NETWORK? data is ${age} min old"
+                        stale = age >= 3
+                        outcome = if (!stale) "ok, fresh data" else "NO NETWORK, data is ${age} min old (${bundle.lastError ?: "no error recorded"})" + if (runAttemptCount < 2) ", retrying" else ""
                         WidgetRefresher.cacheHome(ctx, bundle, s, redraw = false)
                         ctx.widgetData(WidgetConfig.HOME)?.let { fresh += it }
                         if (s.alerts && System.currentTimeMillis() - bundle.fetchedAtMillis < 30 * 60_000L) Alerts.evaluate(ctx, bundle, s, ctx.alertConfig())
@@ -95,8 +98,9 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 }
                 fresh += WidgetRefresher.refreshPlaces(ctx, s)
                 WidgetRefresher.scheduleSoon(ctx, fresh)
-                if (loaded) ctx.editPrefs { it[Keys.LAST_CHECK] = System.currentTimeMillis() }
-                return@withLock true
+                // An old-cache answer doesn't count as a check, so the next trigger isn't skipped and a retry can run.
+                if (loaded && !stale) ctx.editPrefs { it[Keys.LAST_CHECK] = System.currentTimeMillis() }
+                return@withLock !(stale && runAttemptCount < 2)
             } finally {
                 withContext(NonCancellable) { BgLog.add(ctx, source, outcome) }
                 // Still runs if the alarm receiver gives up on us part-way.
