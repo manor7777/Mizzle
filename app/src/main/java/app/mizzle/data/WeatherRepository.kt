@@ -17,6 +17,7 @@ object WeatherRepository {
         // A manual refresh accepts cache up to 1 minute old; otherwise the per-API TTLs apply.
         val policy = HttpPolicy(maxTtlMs = if (force) 60_000L else Long.MAX_VALUE, cacheOnly = cacheOnly)
         return withContext(Dispatchers.Default + policy) { loadInner(lat, lon, tomorrowKey, policy) }
+            .also { it.lastError = policy.lastError }
     }
 
     private suspend fun loadInner(lat: Double, lon: Double, tomorrowKey: String, policy: HttpPolicy): WeatherBundle = coroutineScope {

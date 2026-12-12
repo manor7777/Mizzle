@@ -119,7 +119,10 @@ data class WeatherBundle(
     val warnings: List<Warning>,
     val fetchedAtMillis: Long,
     val air: AirQuality? = null,
-)
+) {
+    /** The network error behind an old-cache answer, if there was one (for the background log). */
+    @Volatile var lastError: String? = null
+}
 
 fun aqiLabel(v: Int): String = when {
     v < 20 -> "good"

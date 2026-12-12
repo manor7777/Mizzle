@@ -31,6 +31,8 @@ class HttpPolicy(val maxTtlMs: Long = Long.MAX_VALUE, val cacheOnly: Boolean = f
     companion object Key : CoroutineContext.Key<HttpPolicy>
     /** Time of the oldest cached answer used because the network failed (0 = none). */
     val staleSince = AtomicLong(0)
+    /** The last network error that forced a cached answer or a failure, for the background log. */
+    @Volatile var lastError: String? = null
     fun noteStale(t: Long) { staleSince.updateAndGet { if (it == 0L || t < it) t else it } }
 }
 
@@ -71,7 +73,7 @@ object Http {
         }
         if (policy?.cacheOnly == true) throw IOException("not cached")
         var last: Exception? = null
-        for (attempt in 0..1) {
+        for (attempt in 0..2) {
             try {
                 val body = fetch(url, headers)
                 if (f != null) withContext(Dispatchers.IO) { runCatching { writeAtomically(f, body) } }
@@ -81,9 +83,11 @@ object Http {
             } catch (e: Exception) {
                 last = e
                 if (e is HttpException && e.code in 400..499) break // retrying won't help
-                if (attempt == 0) delay(800)
+                // Right after the phone wakes, Wi-Fi can take a few seconds to come back, so back off a little.
+                if (attempt < 2) delay(if (attempt == 0) 1_000L else 2_500L)
             }
         }
+        policy?.lastError = "${last?.javaClass?.simpleName}: ${last?.message?.take(80)}"
         if (f != null && cachedAt > 0 && now - cachedAt < MAX_STALE_MS) {
             policy?.noteStale(cachedAt)
             return read(f)
