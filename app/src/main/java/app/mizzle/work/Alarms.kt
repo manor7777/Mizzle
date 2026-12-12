@@ -66,24 +66,23 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // Re-arm first, so one failure never ends the chain.
         Alarms.schedule(context)
-        val pending0 = goAsync()
-        CoroutineScope(Dispatchers.Default).launch {
-            BgLog.add(context.applicationContext, "alarm", if (intent.action == Alarms.ACTION) "fired" else "re-armed (${intent.action?.substringAfterLast('.')})")
-            pending0.finish()
-        }
-        if (intent.action != Alarms.ACTION) return
-        // Run the check right here: the alarm briefly lets the app use the network even in Doze. If it
-        // doesn't finish in time, hand over to an expedited job.
-        val pending = goAsync()
         val app = context.applicationContext
+        val isCheck = intent.action == Alarms.ACTION
+        // goAsync() can only be called once per broadcast: a second call returns null.
+        val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val done = withTimeoutOrNull(RECEIVER_BUDGET_MS) { AlertWorker.check(app, background = true, source = "alarm") }
-                if (done != true) Alarms.checkNow(app)
+                BgLog.add(app, "alarm", if (isCheck) "fired" else "re-armed (${intent.action?.substringAfterLast('.')})")
+                if (isCheck) {
+                    // Run the check right here: the alarm briefly lets the app use the network even in Doze.
+                    // If it doesn't finish in time, hand over to an expedited job.
+                    val done = withTimeoutOrNull(RECEIVER_BUDGET_MS) { AlertWorker.check(app, background = true, source = "alarm") }
+                    if (done != true) Alarms.checkNow(app)
+                }
             } catch (_: Throwable) {
-                Alarms.checkNow(app)
+                if (isCheck) Alarms.checkNow(app)
             } finally {
-                pending.finish()
+                pending?.finish()
             }
         }
     }
