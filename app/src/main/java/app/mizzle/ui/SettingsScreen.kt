@@ -135,6 +135,35 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit, 
 
         Spacer(Modifier.height(24.dp)); HorizontalDivider(); Spacer(Modifier.height(24.dp))
 
+        Text("Background checks", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Mizzle checks the weather in the background about every 15 minutes. If alerts or the widget arrive late, " +
+                "allow exact timing below, and check this log to see what is happening.",
+            color = muted, fontSize = 14.sp,
+        )
+        val exactOk = remember { mutableStateOf(app.mizzle.work.Alarms.canUseExact(ctx)) }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            exactOk.value = app.mizzle.work.Alarms.canUseExact(ctx)
+            app.mizzle.work.Alarms.schedule(ctx)
+        }
+        if (!exactOk.value && Build.VERSION.SDK_INT >= 31) {
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = {
+                ctx.startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        android.net.Uri.parse("package:${ctx.packageName}"),
+                    ),
+                )
+            }) { Text("Allow exact timing") }
+        }
+        val log by androidx.compose.runtime.produceState(emptyList<String>()) { value = app.mizzle.work.BgLog.read(ctx) }
+        Spacer(Modifier.height(8.dp))
+        Text(if (log.isEmpty()) "No background checks recorded yet." else log.take(12).joinToString("\n"), color = muted, fontSize = 12.sp)
+
+        Spacer(Modifier.height(24.dp)); HorizontalDivider(); Spacer(Modifier.height(24.dp))
+
         Text("Minute-by-minute rain (optional)", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         Text(
