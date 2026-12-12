@@ -4,7 +4,6 @@ package app.mizzle.data
 internal object Combos {
     val sweary = listOf(
         "Fucking hell.",
-        "Bollocks.",
         "For fuck's sake.",
         "Shit.",
         "Bloody typical.",
@@ -15,7 +14,7 @@ internal object Combos {
         "Fuck me.",
         "Brilliant. Fucking brilliant.",
         "Sod it.",
-        "Typical bollocks.",
+        "Typical shite.",
         "Who'd have fucking thought.",
         "Absolute shite.",
         "Honestly, fuck this.",
@@ -30,7 +29,6 @@ internal object Combos {
         "Bugger all we can do.",
         "Sodding hell.",
         "Fuck that.",
-        "Utter bollocks.",
         "Pissing wonderful.",
         "Sod's law.",
         "What a shit show.",

@@ -88,7 +88,8 @@ class MizzleWidget : GlanceAppWidget() {
         val data = context.widgetData(cfg.locationKey)
         val sweary = context.settings().sweary
         val ap = context.appearanceFlow().first()
-        val refreshing = context.prefs()[Keys.WIDGET_REFRESHING] == true
+        val since = context.prefs()[Keys.WIDGET_REFRESH_SINCE]
+        val refreshing = since != null && System.currentTimeMillis() - since in 0 until app.mizzle.data.WIDGET_REFRESH_TIMEOUT_MS
         provideContent { WidgetContent(cfg, data, sweary, ap, refreshing) }
     }
 }

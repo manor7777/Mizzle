@@ -14,6 +14,7 @@ import app.mizzle.data.attempt
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import app.mizzle.data.Keys
 import app.mizzle.data.RainState
@@ -90,7 +91,10 @@ object WidgetRefresher {
 
     fun refreshNow(ctx: Context) {
         // No network constraint: offline, the job still runs and clears the "Updating…" state.
-        val req = OneTimeWorkRequestBuilder<AlertWorker>().build()
+        // Expedited, so Doze and app standby don't hold a tap back until the app is opened.
+        val req = OneTimeWorkRequestBuilder<AlertWorker>()
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
         WorkManager.getInstance(ctx).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, req)
     }
 
@@ -106,7 +110,7 @@ object WidgetUpdater {
 /** Widget tap in "Refresh only" mode. */
 class RefreshAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        context.editPrefs { it[Keys.WIDGET_REFRESHING] = true }
+        context.editPrefs { it[Keys.WIDGET_REFRESH_SINCE] = System.currentTimeMillis() }
         WidgetRefresher.redraw(context)
         WidgetRefresher.refreshNow(context)
     }
