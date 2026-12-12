@@ -158,6 +158,35 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit, 
                 )
             }) { Text("Allow exact timing") }
         }
+        // Battery Saver and Doze cut off the network for background apps unless they are on the exemption list.
+        val pm = remember { ctx.getSystemService(android.os.PowerManager::class.java) }
+        val exempt = remember { mutableStateOf(pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true) }
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        androidx.compose.runtime.DisposableEffect(lifecycle) {
+            val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+                if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    exempt.value = pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true
+                    exactOk.value = app.mizzle.work.Alarms.canUseExact(ctx)
+                }
+            }
+            lifecycle.addObserver(obs)
+            onDispose { lifecycle.removeObserver(obs) }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (exempt.value) {
+            Text("Battery: Mizzle is exempt from battery optimisation, so Battery Saver shouldn't stop background checks.", color = muted, fontSize = 12.sp)
+        } else {
+            Text("Battery Saver can stop Mizzle checking the weather in the background. Exempting it fixes that.", color = muted, fontSize = 14.sp)
+            Spacer(Modifier.height(6.dp))
+            Button(onClick = {
+                ctx.startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        android.net.Uri.parse("package:${ctx.packageName}"),
+                    ),
+                )
+            }) { Text("Allow background use") }
+        }
         val log by androidx.compose.runtime.produceState(emptyList<String>()) { value = app.mizzle.work.BgLog.read(ctx) }
         Spacer(Modifier.height(8.dp))
         Text(if (log.isEmpty()) "No background checks recorded yet." else log.take(12).joinToString("\n"), color = muted, fontSize = 12.sp)
