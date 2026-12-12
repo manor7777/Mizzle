@@ -182,7 +182,7 @@ object Copy {
         Mood.SCORCHING to listOf(
             l("It's hot as *fucking* shit.", "{t}° and no air con. Brilliant."),
             l("It's *{t}°*. Fuck this.", "Britain was not built for this guff."),
-            l("Hotter than *Satan's* armpit.", "Get in the shade, you lobster."),
+            l("Hotter than *Satan's* arse.", "Get in the shade, you lobster."),
             l("Fucking *roasting*.", "Taps aff. Dignity optional."),
             l("Sweating like a *bastard*.", "Drink some water, you melting idiot."),
             l("*{t}°*. My arse is sweating.", "Every fan in the country: sold out."),
@@ -677,7 +677,7 @@ object Copy {
         AlertKind.HOT_DAY to listOf(
             l("It's going to be hot as fucking shit: {t}°", "Britain isn't built for this. Drink water."),
             l("{t}° today. Fuck me.", "Sun cream, you pasty bastard."),
-            l("Hotter than Satan's armpit today: {t}°", "Shade. Water. Don't be a hero."),
+            l("Hotter than Satan's arse today: {t}°", "Shade. Water. Don't be a hero."),
         ),
         AlertKind.HEATWAVE to listOf(
             l("Heatwave from {day}. Fuck me.", "{n} days at {t}°+. Britain is not ready."),
