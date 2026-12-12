@@ -37,7 +37,8 @@ import java.util.concurrent.TimeUnit
  */
 class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result =
-        if (check(applicationContext, inputData.getBoolean(KEY_BACKGROUND, false), runAttemptCount)) Result.success()
+        if (check(applicationContext, inputData.getBoolean(KEY_BACKGROUND, false), runAttemptCount,
+                if (inputData.getBoolean(KEY_BACKGROUND, false)) "job" else "tap/soon")) Result.success()
         else Result.retry()
 
     /** Needed for expedited work on Android 11 and older. */
@@ -59,10 +60,14 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
          * Shared by the worker and by the alarm receiver, which runs it directly because an alarm gives the
          * app a short window to use the network even in Doze, and a queued job may not get one.
          */
-        suspend fun check(ctx: Context, background: Boolean, runAttemptCount: Int = 0): Boolean = lock.withLock {
+        suspend fun check(ctx: Context, background: Boolean, runAttemptCount: Int = 0, source: String = "job"): Boolean = lock.withLock {
             if (background &&
                 !shouldRun(ctx.prefs()[Keys.LAST_CHECK], System.currentTimeMillis())
-            ) return@withLock true
+            ) {
+                BgLog.add(ctx, source, "skipped, checked recently")
+                return@withLock true
+            }
+            var outcome = "unfinished"
             try {
                 val s = ctx.settings()
                 val loc = Locator.lastKnown(ctx)
@@ -76,11 +81,16 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                     val bundle = attempt { WeatherRepository.load(lat, lon, s.tomorrowKey) }.getOrNull()
                     if (bundle != null) {
                         loaded = true
+                        val age = (System.currentTimeMillis() - bundle.fetchedAtMillis) / 60_000L
+                        outcome = if (age < 3) "ok, fresh data" else "NO NETWORK? data is ${age} min old"
                         WidgetRefresher.cacheHome(ctx, bundle, s, redraw = false)
                         ctx.widgetData(WidgetConfig.HOME)?.let { fresh += it }
                         if (s.alerts && System.currentTimeMillis() - bundle.fetchedAtMillis < 30 * 60_000L) Alerts.evaluate(ctx, bundle, s, ctx.alertConfig())
                     } else if (runAttemptCount < 2) {
+                        outcome = "failed, will retry"
                         return@withLock false
+                    } else {
+                        outcome = "failed (no data, no cache)"
                     }
                 }
                 fresh += WidgetRefresher.refreshPlaces(ctx, s)
@@ -88,6 +98,7 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 if (loaded) ctx.editPrefs { it[Keys.LAST_CHECK] = System.currentTimeMillis() }
                 return@withLock true
             } finally {
+                withContext(NonCancellable) { BgLog.add(ctx, source, outcome) }
                 // Still runs if the alarm receiver gives up on us part-way.
                 withContext(NonCancellable) {
                     ctx.editPrefs { it.remove(Keys.WIDGET_REFRESH_SINCE) }

@@ -39,10 +39,16 @@ object Alarms {
 
     fun schedule(ctx: Context, delayMs: Long = INTERVAL_MS) {
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val at = System.currentTimeMillis() + delayMs
         runCatching {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + delayMs, pending(ctx)!!)
+            // Exact alarms are on time even in Doze; they need the "Alarms & reminders" permission on Android 12+.
+            if (canUseExact(ctx)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(ctx)!!)
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(ctx)!!)
         }
     }
+
+    fun canUseExact(ctx: Context): Boolean =
+        android.os.Build.VERSION.SDK_INT < 31 || ctx.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
 
     fun checkNow(ctx: Context) {
         val req = OneTimeWorkRequestBuilder<AlertWorker>()
@@ -60,6 +66,11 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // Re-arm first, so one failure never ends the chain.
         Alarms.schedule(context)
+        val pending0 = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            BgLog.add(context.applicationContext, "alarm", if (intent.action == Alarms.ACTION) "fired" else "re-armed (${intent.action?.substringAfterLast('.')})")
+            pending0.finish()
+        }
         if (intent.action != Alarms.ACTION) return
         // Run the check right here: the alarm briefly lets the app use the network even in Doze. If it
         // doesn't finish in time, hand over to an expedited job.
@@ -67,7 +78,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val done = withTimeoutOrNull(RECEIVER_BUDGET_MS) { AlertWorker.check(app, background = true) }
+                val done = withTimeoutOrNull(RECEIVER_BUDGET_MS) { AlertWorker.check(app, background = true, source = "alarm") }
                 if (done != true) Alarms.checkNow(app)
             } catch (_: Throwable) {
                 Alarms.checkNow(app)
