@@ -26,7 +26,8 @@ object Keys {
 
     val SEEN_WARNINGS = stringSetPreferencesKey("seen_warnings")
 
-    val WIDGET_REFRESHING = booleanPreferencesKey("w_refreshing")
+    /** When a widget tap started a refresh (millis); absent when idle. Treated as stale after [WIDGET_REFRESH_TIMEOUT_MS]. */
+    val WIDGET_REFRESH_SINCE = longPreferencesKey("w_refresh_since")
 
     /** When the background check last loaded the weather (millis), so the alarm and WorkManager don't both run it. */
     val LAST_CHECK = longPreferencesKey("last_check")
@@ -61,3 +62,6 @@ suspend fun Context.prefs(): Preferences = dataStore.data.first()
 suspend fun Context.editPrefs(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
     dataStore.edit { block(it) }
 }
+
+/** A tap-triggered refresh that has not finished by now is assumed lost, so the widget stops saying "Updating…". */
+const val WIDGET_REFRESH_TIMEOUT_MS = 60_000L

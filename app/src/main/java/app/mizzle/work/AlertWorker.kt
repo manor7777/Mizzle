@@ -79,7 +79,7 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             if (loaded) ctx.editPrefs { it[Keys.LAST_CHECK] = System.currentTimeMillis() }
             return Result.success()
         } finally {
-            ctx.editPrefs { it[Keys.WIDGET_REFRESHING] = false }
+            ctx.editPrefs { it.remove(Keys.WIDGET_REFRESH_SINCE) }
             // The only redraw of the run: picks up new home and place data and clears "Updating…".
             WidgetRefresher.redraw(ctx)
         }
