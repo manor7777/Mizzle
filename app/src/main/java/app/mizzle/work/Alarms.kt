@@ -9,6 +9,10 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * WorkManager's periodic job is deferred while the phone is dozing, which is why alerts used to arrive
@@ -49,10 +53,27 @@ object Alarms {
     }
 }
 
+/** How long the receiver may work before handing over; broadcasts are cut off at about 10 seconds. */
+private const val RECEIVER_BUDGET_MS = 8_000L
+
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // Re-arm first, so one failure never ends the chain.
         Alarms.schedule(context)
-        if (intent.action == Alarms.ACTION) Alarms.checkNow(context)
+        if (intent.action != Alarms.ACTION) return
+        // Run the check right here: the alarm briefly lets the app use the network even in Doze. If it
+        // doesn't finish in time, hand over to an expedited job.
+        val pending = goAsync()
+        val app = context.applicationContext
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                val done = withTimeoutOrNull(RECEIVER_BUDGET_MS) { AlertWorker.check(app, background = true) }
+                if (done != true) Alarms.checkNow(app)
+            } catch (_: Throwable) {
+                Alarms.checkNow(app)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }

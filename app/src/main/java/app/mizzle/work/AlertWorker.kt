@@ -20,6 +20,8 @@ import app.mizzle.widget.WidgetConfig
 import app.mizzle.widget.WidgetData
 import app.mizzle.widget.WidgetRefresher
 import app.mizzle.widget.widgetData
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import app.mizzle.data.attempt
@@ -34,7 +36,9 @@ import java.util.concurrent.TimeUnit
  * 15 minutes rather than twice as often. Taps and the "rain is due" jobs always run.
  */
 class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result = lock.withLock { run() }
+    override suspend fun doWork(): Result =
+        if (check(applicationContext, inputData.getBoolean(KEY_BACKGROUND, false), runAttemptCount)) Result.success()
+        else Result.retry()
 
     /** Needed for expedited work on Android 11 and older. */
     override suspend fun getForegroundInfo(): androidx.work.ForegroundInfo {
@@ -49,43 +53,50 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         return androidx.work.ForegroundInfo(7, n)
     }
 
-    private suspend fun run(): Result {
-        val ctx = applicationContext
-        if (inputData.getBoolean(KEY_BACKGROUND, false) &&
-            !shouldRun(ctx.prefs()[Keys.LAST_CHECK], System.currentTimeMillis())
-        ) return Result.success()
-        try {
-            val s = ctx.settings()
-            val loc = Locator.lastKnown(ctx)
-            val lat = loc?.latitude ?: s.lat
-            val lon = loc?.longitude ?: s.lon
-            val fresh = ArrayList<WidgetData>()
-            // No location yet counts as a completed check: there is nothing to load.
-            var loaded = lat == null || lon == null
+    companion object {
+        /**
+         * One weather check: refresh widgets and send alerts. Returns false if it should be retried.
+         * Shared by the worker and by the alarm receiver, which runs it directly because an alarm gives the
+         * app a short window to use the network even in Doze, and a queued job may not get one.
+         */
+        suspend fun check(ctx: Context, background: Boolean, runAttemptCount: Int = 0): Boolean = lock.withLock {
+            if (background &&
+                !shouldRun(ctx.prefs()[Keys.LAST_CHECK], System.currentTimeMillis())
+            ) return@withLock true
+            try {
+                val s = ctx.settings()
+                val loc = Locator.lastKnown(ctx)
+                val lat = loc?.latitude ?: s.lat
+                val lon = loc?.longitude ?: s.lon
+                val fresh = ArrayList<WidgetData>()
+                // No location yet counts as a completed check: there is nothing to load.
+                var loaded = lat == null || lon == null
 
-            if (lat != null && lon != null) {
-                val bundle = attempt { WeatherRepository.load(lat, lon, s.tomorrowKey) }.getOrNull()
-                if (bundle != null) {
-                    loaded = true
-                    WidgetRefresher.cacheHome(ctx, bundle, s, redraw = false)
-                    ctx.widgetData(WidgetConfig.HOME)?.let { fresh += it }
-                    if (s.alerts && System.currentTimeMillis() - bundle.fetchedAtMillis < 30 * 60_000L) Alerts.evaluate(ctx, bundle, s, ctx.alertConfig())
-                } else if (runAttemptCount < 2) {
-                    return Result.retry()
+                if (lat != null && lon != null) {
+                    val bundle = attempt { WeatherRepository.load(lat, lon, s.tomorrowKey) }.getOrNull()
+                    if (bundle != null) {
+                        loaded = true
+                        WidgetRefresher.cacheHome(ctx, bundle, s, redraw = false)
+                        ctx.widgetData(WidgetConfig.HOME)?.let { fresh += it }
+                        if (s.alerts && System.currentTimeMillis() - bundle.fetchedAtMillis < 30 * 60_000L) Alerts.evaluate(ctx, bundle, s, ctx.alertConfig())
+                    } else if (runAttemptCount < 2) {
+                        return@withLock false
+                    }
+                }
+                fresh += WidgetRefresher.refreshPlaces(ctx, s)
+                WidgetRefresher.scheduleSoon(ctx, fresh)
+                if (loaded) ctx.editPrefs { it[Keys.LAST_CHECK] = System.currentTimeMillis() }
+                return@withLock true
+            } finally {
+                // Still runs if the alarm receiver gives up on us part-way.
+                withContext(NonCancellable) {
+                    ctx.editPrefs { it.remove(Keys.WIDGET_REFRESH_SINCE) }
+                    // The only redraw of the run: picks up new home and place data and clears "Updating…".
+                    WidgetRefresher.redraw(ctx)
                 }
             }
-            fresh += WidgetRefresher.refreshPlaces(ctx, s)
-            WidgetRefresher.scheduleSoon(ctx, fresh)
-            if (loaded) ctx.editPrefs { it[Keys.LAST_CHECK] = System.currentTimeMillis() }
-            return Result.success()
-        } finally {
-            ctx.editPrefs { it.remove(Keys.WIDGET_REFRESH_SINCE) }
-            // The only redraw of the run: picks up new home and place data and clears "Updating…".
-            WidgetRefresher.redraw(ctx)
         }
-    }
 
-    companion object {
         /** The periodic, "soon" and "tap" jobs share alert history, so they must not overlap. */
         private val lock = Mutex()
 
