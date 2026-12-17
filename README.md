@@ -63,7 +63,7 @@ Mizzle checks the weather about every 15 minutes, even while the phone is asleep
 
 ### 📱 A widget that fits anywhere
 - **Fully resizable**: from a tiny icon-and-temperature to a full dashboard with rain bars, hourly and daily forecasts.
-- **Per-widget settings**: location, theme (including transparent), opacity, text size and what to show.
+- **Per-widget settings**: location, theme (including transparent and a starry nebula), opacity, text size and what to show.
 - **Tap to open, or tap to refresh**: your choice.
 - **Refreshes more often when rain is due**: every few minutes when it's about to start or stop.
 

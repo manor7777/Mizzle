@@ -300,6 +300,12 @@ object Copy {
             l("The sun's *hiding*.", "Try again later."),
             l("Everything's *grey*.", "Even the pigeons."),
             l("*Wintry* grey.", "Soup weather."),
+            l("*Grey* on grey.", "Dry enough for a walk."),
+            l("The sky's on *mute*.", "Nothing falling. Nothing shining."),
+            l("*Tupperware* sky.", "Sealed in, but dry."),
+            l("A *dishwater* day.", "No rain on the radar."),
+            l("*Cloud*, cloud, cloud.", "Still dry, mind."),
+            l("Not *bright*, not wet.", "The middle of the road."),
         ),
         Mood.MEH to listOf(
             l("*Nowt* much happening.", "{t}°. Carry on."),
@@ -400,6 +406,12 @@ object Copy {
             l("*Grey*. Fucking grey.", "Same as yesterday. Same as tomorrow."),
             l("Sky's the colour of *shite*.", "Dry, though. Cheer up."),
             l("*Gloomy* as fuck.", "Lights on at noon. Brilliant."),
+            l("Sky's a grey *bastard* today.", "At least it's not pissing down."),
+            l("*Murky* as a pub carpet. Shite.", "Dry, if that's any comfort."),
+            l("Grey. *Again*. For fuck's sake.", "Someone find the sun."),
+            l("The sun's fucked *off* again.", "Dry though. Small mercies."),
+            l("*Dull* as shite.", "Not a drop on the radar."),
+            l("Bollocks-grey *sky*.", "No rain, no sun, no fun."),
             l("Another *shite* grey day.", "Britain, ladies and gentlemen."),
             l("The sun's *fucked* off on holiday.", "Didn't even tell anyone."),
             l("*Dreary* as shit.", "Nothing falling, nothing shining."),
@@ -563,29 +575,60 @@ object Copy {
     )
 
     /** Picks a line that stays stable for the hour, so it doesn't change on every refresh. */
+    /** Headlines change every half hour. */
+    private const val SLOT_MS = 30 * 60_000L
+
     fun pick(mood: Mood, sweary: Boolean, minutes: Int?, tempC: Double, gustMph: Double, nowMillis: Long): Line {
         val base = if (sweary) swearyLines[mood].orEmpty() + extraSweary[mood].orEmpty()
         else clean[mood].orEmpty() + extraClean[mood].orEmpty()
         val cores = Combos.cores[mood].orEmpty()
         val tails = if (sweary) Combos.sweary else Combos.clean
-        val hour = nowMillis / 3_600_000L
-        val line = lineFor(hour, mood, base, cores, tails)
-        // Never repeat the previous hour's headline.
-        val prev = lineFor(hour - 1, mood, base, cores, tails)
-        val chosen = if (line.headline == prev.headline) lineFor(hour + 7919, mood, base, cores, tails) else line
+        val slot = Math.floorDiv(nowMillis, SLOT_MS)
+        val salt = mood.ordinal * 7L + if (sweary) 3 else 0
+        val pool = base.ifEmpty { clean.getValue(Mood.MEH) }
+        fun raw(n: Long) = lineFor(n, salt, pool, cores, tails)
+        // A hand-written line can match a combo word for word; re-deal rather than show it twice running.
+        fun shown(n: Long): Line { val l = raw(n); return if (l.headline == raw(n - 1).headline) raw(n + 104_729) else l }
+        var chosen = shown(slot)
+        if (chosen.headline == shown(slot - 1).headline) chosen = raw(slot + 209_459)
         return Line(fill(chosen.headline, minutes, tempC, gustMph), fill(chosen.sub, minutes, tempC, gustMph))
     }
 
-    /** Roughly 40% hand-written lines, 60% opener + ending combos; stable for a given hour. */
-    private fun lineFor(hour: Long, mood: Mood, base: List<Line>, cores: List<String>, tails: List<String>): Line {
-        val rng = Random(hour * 31 + mood.ordinal)
-        val subs = base.map { it.sub }.ifEmpty { listOf("") }
-        if (cores.isEmpty() || base.isEmpty() || rng.nextInt(100) < 40) {
-            return base.ifEmpty { clean.getValue(Mood.MEH) }[rng.nextInt(base.ifEmpty { clean.getValue(Mood.MEH) }.size)]
+    /**
+     * Roughly 40% hand-written lines, 60% opener + ending combos.
+     * Each part is dealt from its own shuffled deck, so no line, opener, ending or subtitle
+     * comes round again until the rest of its pool has had a turn.
+     */
+    private fun lineFor(slot: Long, salt: Long, base: List<Line>, cores: List<String>, tails: List<String>): Line {
+        val handWritten = cores.isEmpty() || Math.floorMod(mix(slot * 0x9E37 + salt), 100L) < 40
+        if (handWritten) return deal(base, slot, salt * 11 + 1)
+        val core = deal(cores, slot, salt * 11 + 2)
+        val tail = deal(tails, slot, salt * 11 + 3)
+        val sub = deal(base.map { it.sub }, slot, salt * 11 + 4)
+        return Line(if (tail.isEmpty()) core else "$core $tail", sub)
+    }
+
+    /** The [slot]th card of an endless run of shuffled decks; a new deck never starts with the card the last one ended on. */
+    internal fun <T> deal(list: List<T>, slot: Long, salt: Long): T {
+        val n = list.size
+        if (n == 1) return list[0]
+        val cycle = Math.floorDiv(slot, n.toLong())
+        val pos = Math.floorMod(slot, n.toLong()).toInt()
+        val deck = order(n, cycle, salt)
+        if (pos <= 1 && deck[0] == order(n, cycle - 1, salt)[n - 1]) {
+            return list[deck[1 - pos]]
         }
-        val core = cores[rng.nextInt(cores.size)]
-        val tail = tails[rng.nextInt(tails.size)]
-        return Line(if (tail.isEmpty()) core else "$core $tail", subs[rng.nextInt(subs.size)])
+        return list[deck[pos]]
+    }
+
+    private fun order(n: Int, cycle: Long, salt: Long): List<Int> = (0 until n).shuffled(Random(mix(cycle * 1_000_003L + salt)))
+
+    /** SplitMix64 finaliser: neighbouring seeds give unrelated results (raw Random(seed) doesn't). */
+    internal fun mix(x: Long): Long {
+        var z = x + -0x61c8864680b583ebL
+        z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
+        z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
+        return z xor (z ushr 31)
     }
 
     fun fill(s: String, minutes: Int?, tempC: Double, gustMph: Double): String = s
@@ -722,7 +765,7 @@ object Copy {
 
     fun alert(kind: AlertKind, sweary: Boolean, vars: Map<String, String>, nowMillis: Long): Line {
         val pool = (if (sweary) alertSweary[kind] else alertClean[kind]) ?: alertClean.getValue(kind)
-        val line = pool[Random(nowMillis / 60_000L + kind.ordinal).nextInt(pool.size)]
+        val line = pool[Random(mix(nowMillis / 60_000L * 31 + kind.ordinal)).nextInt(pool.size)]
         fun sub(s: String) = vars.entries.fold(s) { acc, (k, v) -> acc.replace("{$k}", v) }
         return Line(sub(line.headline), sub(line.sub))
     }

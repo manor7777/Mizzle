@@ -49,6 +49,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import app.mizzle.MainActivity
+import app.mizzle.R
 import app.mizzle.data.AccentChoice
 import app.mizzle.data.Appearance
 import app.mizzle.data.Copy
@@ -124,7 +125,7 @@ private fun palette(cfg: WidgetConfig, ap: Appearance): Palette {
         WidgetTheme.LIGHT -> fixed(light)
         WidgetTheme.DARK -> fixed(dark)
         WidgetTheme.BLACK -> fixed(black)
-        WidgetTheme.CLEAR -> Palette(ColorProvider(Color.Transparent), ColorProvider(Color.White), ColorProvider(Color(0xFFE0E0E0)))
+        WidgetTheme.CLEAR, WidgetTheme.NEBULA -> Palette(ColorProvider(Color.Transparent), ColorProvider(Color.White), ColorProvider(Color(0xFFE0E0E0)))
         WidgetTheme.APP -> when (ap.theme) {
             ThemeMode.SYSTEM -> dayNight(light, dark)
             ThemeMode.LIGHT -> fixed(light)
@@ -185,6 +186,17 @@ private fun WidgetContent(cfg: WidgetConfig, d: WidgetData?, sweary: Boolean, ap
     val graphOn = d != null && cfg.showRainBars && d.points.isNotEmpty() && w >= 130 && h >= 70
 
     Box(GlanceModifier.fillMaxSize().background(pal.bg).cornerRadius(20.dp).clickable(tap)) {
+        if (cfg.theme == WidgetTheme.NEBULA) {
+            Image(
+                provider = ImageProvider(R.drawable.widget_nebula),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = GlanceModifier.fillMaxSize(),
+            )
+            // Brightness slider: 100% shows the nebula as is; lower dims it so text stands out.
+            val dim = (100 - cfg.opacity.coerceIn(0, 100)) / 100f * 0.85f
+            if (dim > 0f) Box(GlanceModifier.fillMaxSize().background(ColorProvider(Color.Black.copy(alpha = dim)))) {}
+        }
         Box(GlanceModifier.fillMaxSize()) {
         if (d == null) {
             Text(

@@ -70,4 +70,23 @@ class RainTest {
             assertTrue("Not sweary enough: ${line.headline}", swears.any { text.contains(it) })
         }
     }
+
+    @Test fun headlinesDontRepeatInARow() {
+        for (mood in Mood.values()) for (sweary in listOf(true, false)) {
+            var prev = ""
+            for (slot in 0L until 200L) {
+                val h = Copy.pick(mood, sweary, 12, 8.0, 10.0, slot * 30 * 60_000L).headline
+                assertTrue("Repeated: $h", h != prev)
+                prev = h
+            }
+        }
+    }
+
+    @Test fun dealUsesTheWholeDeckBeforeRepeating() {
+        val items = (0 until 17).toList()
+        for (cycle in 0L until 5L) {
+            val seen = (0L until 17L).map { Copy.deal(items, cycle * 17 + it, 42) }.toSet()
+            assertEquals(17, seen.size)
+        }
+    }
 }
