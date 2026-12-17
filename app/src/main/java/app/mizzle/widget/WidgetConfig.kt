@@ -10,7 +10,7 @@ import org.json.JSONObject
 enum class TapAction(val label: String) { OPEN_APP("Open the app"), REFRESH("Refresh only") }
 
 enum class WidgetTheme(val label: String) {
-    APP("Same as app"), LIGHT("Light"), DARK("Dark"), BLACK("Black"), CLEAR("Transparent")
+    APP("Same as app"), LIGHT("Light"), DARK("Dark"), BLACK("Black"), CLEAR("Transparent"), NEBULA("Nebula")
 }
 
 enum class WidgetText(val label: String, val scale: Float) { SMALL("Small", 0.85f), MEDIUM("Medium", 1f), LARGE("Large", 1.2f) }

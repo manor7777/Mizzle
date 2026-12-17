@@ -118,7 +118,10 @@ private fun ConfigScreen(initial: WidgetConfig, saved: List<Place>, onCancel: ()
             Chips(WidgetTheme.values().toList(), c.theme, { it.label }) { c = c.copy(theme = it) }
             if (c.theme != WidgetTheme.CLEAR) {
                 Spacer(Modifier.height(10.dp))
-                Text("Background opacity: ${c.opacity}%", fontSize = 14.sp)
+                Text(
+                    if (c.theme == WidgetTheme.NEBULA) "Nebula brightness: ${c.opacity}%" else "Background opacity: ${c.opacity}%",
+                    fontSize = 14.sp,
+                )
                 Slider(
                     value = c.opacity.toFloat(),
                     onValueChange = { c = c.copy(opacity = ((it / 5f).roundToInt() * 5)) },
