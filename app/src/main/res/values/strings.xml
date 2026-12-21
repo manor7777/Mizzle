@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Mizzle</string>
     <string name="widget_description">What the sky is doing, in big letters.</string>
+    <string name="icon_widget_description">An icon that shows the weather and temperature right now.</string>
 </resources>

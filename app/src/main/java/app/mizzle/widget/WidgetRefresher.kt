@@ -22,6 +22,7 @@ import app.mizzle.data.Settings
 import app.mizzle.data.WeatherBundle
 import app.mizzle.data.WeatherRepository
 import app.mizzle.data.editPrefs
+import app.mizzle.data.shuffleWords
 import app.mizzle.work.AlertWorker
 import java.util.concurrent.TimeUnit
 
@@ -33,7 +34,9 @@ object WidgetRefresher {
 
     /** Cache home weather for widgets set to "my location", and redraw everything unless the caller will. */
     suspend fun cacheHome(ctx: Context, b: WeatherBundle, s: Settings, redraw: Boolean = true) {
-        ctx.saveWidgetData(WidgetConfig.HOME, WidgetData.from(b, s.place ?: "Here"))
+        val d = WidgetData.from(b, s.place ?: "Here")
+        ctx.saveWidgetData(WidgetConfig.HOME, d)
+        attempt { app.mizzle.work.LiveRain.update(ctx, d, s) }
         if (redraw) redraw(ctx)
     }
 
@@ -53,6 +56,7 @@ object WidgetRefresher {
 
     suspend fun redraw(ctx: Context) {
         attempt { MizzleWidget().updateAll(ctx) }
+        attempt { IconWidget().updateAll(ctx) }
     }
 
     /**
@@ -110,6 +114,7 @@ object WidgetUpdater {
 /** Widget tap in "Refresh only" mode. */
 class RefreshAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        context.shuffleWords()
         context.editPrefs { it[Keys.WIDGET_REFRESH_SINCE] = System.currentTimeMillis() }
         WidgetRefresher.redraw(context)
         WidgetRefresher.refreshNow(context)

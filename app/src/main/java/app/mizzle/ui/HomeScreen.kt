@@ -3,7 +3,9 @@ package app.mizzle.ui
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,20 +33,23 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,7 +82,10 @@ import app.mizzle.data.Section
 import app.mizzle.data.within
 import app.mizzle.data.Day
 import app.mizzle.data.Hour
+import app.mizzle.data.Line
 import app.mizzle.data.Moods
+import app.mizzle.data.Outdoors
+import app.mizzle.data.Words
 import app.mizzle.data.Nowcast
 import app.mizzle.data.Rain
 import app.mizzle.data.RainState
@@ -91,6 +99,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as JTextStyle
 import java.util.Locale
+import kotlinx.coroutines.launch
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -104,7 +113,6 @@ fun accentText(s: String, accent: Color): AnnotatedString = buildAnnotatedString
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     vm: MainViewModel,
@@ -122,9 +130,12 @@ fun HomeScreen(
     val fallback by vm.fallbackLocation.collectAsStateWithLifecycle()
     val transientError by vm.transientError.collectAsStateWithLifecycle()
 
-    PullToRefreshBox(
-        isRefreshing = refreshing,
-        onRefresh = { vm.refresh(force = true) },
+    val pull by vm.pull.collectAsStateWithLifecycle()
+
+    PullPage(
+        status = pull,
+        busy = pull == REFRESHING,
+        onPull = { vm.pullRefresh() },
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
     ) {
         when (val s = state) {
@@ -157,6 +168,9 @@ fun HomeScreen(
                 onPick = { vm.view(it) },
                 onToggleSave = { vm.toggleSaved(it) },
                 ap = appearance,
+                refreshing = refreshing,
+                onLove = { key, on -> vm.setLoved(key, on) },
+                onBan = { vm.setBanned(it, true) },
             )
         }
     }
@@ -175,6 +189,7 @@ private fun headlineStyle(size: androidx.compose.ui.unit.TextUnit, font: Headlin
     letterSpacing = if (font == HeadlineFont.MONO) (-1).sp else (-0.5).sp,
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Content(
     b: WeatherBundle,
@@ -192,11 +207,15 @@ private fun Content(
     onPick: (app.mizzle.data.Place) -> Unit,
     onToggleSave: (app.mizzle.data.Place) -> Unit,
     ap: Appearance,
+    refreshing: Boolean,
+    onLove: (String, Boolean) -> Unit,
+    onBan: (String) -> Unit,
 ) {
     val ctx = LocalContext.current
     val haptics = LocalHapticFeedback.current
     // Tick once a minute so rain countdowns and the headline stay current while the app is open.
-    val now by produceState(System.currentTimeMillis()) {
+    val now by produceState(System.currentTimeMillis(), b, settings?.words) {
+        value = System.currentTimeMillis()
         while (true) {
             kotlinx.coroutines.delay(60_000L)
             value = System.currentTimeMillis()
@@ -207,7 +226,7 @@ private fun Content(
     val rain = Rain.summarise(b.nowcast, now)
     val mood = Moods.classify(c, rain)
     val sweary = settings?.sweary == true
-    val line = Copy.pick(mood, sweary, rain?.minutes, c.tempC, c.gustMph, now)
+    val line = Copy.pick(mood, sweary, rain?.minutes, c.tempC, c.gustMph, now, settings?.words ?: Words())
     val bg = MaterialTheme.colorScheme.background
     val fg = MaterialTheme.colorScheme.onBackground
     val accent = accentFor(mood, ap.accent, fg)
@@ -216,6 +235,32 @@ private fun Content(
     // Easter egg: tap the weather icon 7 times quickly.
     var taps by remember { mutableIntStateOf(0) }
     var lastTap by remember { mutableLongStateOf(0L) }
+
+    // The saying that was long-pressed; kept as it was, even if the headline moves on meanwhile.
+    var picked by remember { mutableStateOf<Line?>(null) }
+    val scope = rememberCoroutineScope()
+    val place = viewing?.name ?: if (fallback) "London (default)" else settings?.place ?: "Here"
+    val share = { l: Line ->
+        val info = ShareInfo(
+            l, glyphForMood(mood, c), viewing?.name ?: if (fallback) "London" else settings?.place ?: "Right here",
+            "${c.tempC.roundToInt()}°, feels like ${c.feelsLikeC.roundToInt()}°, wind ${c.windMph.roundToInt()} mph",
+            bg, fg, muted, accent,
+        )
+        scope.launch {
+            if (app.mizzle.data.attempt { shareWeather(ctx, info) }.isFailure) Toast.makeText(ctx, "Couldn't make the picture.", Toast.LENGTH_SHORT).show()
+        }
+        Unit
+    }
+    picked?.let { l ->
+        val key = Words.loveKey(mood, sweary, l)
+        SayingSheet(
+            l, accent, loved = settings?.words?.loved?.contains(key) == true,
+            onLove = { onLove(key, it); picked = null },
+            onBan = { onBan(it); picked = null },
+            onShare = { share(l); picked = null },
+            onClose = { picked = null },
+        )
+    }
 
     Column(
         Modifier
@@ -263,6 +308,9 @@ private fun Content(
                     Icon(Icons.Filled.Home, contentDescription = "Back to my location", tint = Accents.Rain)
                 }
             }
+            IconButton(onClick = { share(line) }) {
+                Icon(Icons.Outlined.Share, contentDescription = "Share as a picture", tint = muted)
+            }
             IconButton(onClick = onSearch) {
                 Icon(Icons.Outlined.Search, contentDescription = "Search places", tint = muted)
             }
@@ -272,11 +320,17 @@ private fun Content(
         }
 
         Spacer(Modifier.height(16.dp))
-        val base = if (Copy.plain(line.headline).length > 28) 44f else 54f
+        val base = when (Copy.plain(line.headline).length) { in 0..28 -> 54f; in 29..46 -> 44f; else -> 38f }
         Text(
             accentText(line.headline, accent),
             style = headlineStyle((base * ap.headlineSize.scale).sp, ap.font),
             color = fg,
+            modifier = Modifier.combinedClickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null,
+                onLongClickLabel = "Favourite, ban or share this saying",
+                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); picked = line },
+                onClick = {},
+            ),
         )
         if (ap.showSubtitle) {
             Spacer(Modifier.height(14.dp))
@@ -284,13 +338,16 @@ private fun Content(
         }
 
         Spacer(Modifier.height(28.dp))
-        val place = viewing?.name ?: if (fallback) "London (default)" else settings?.place ?: "Here"
         val aqi = b.air?.current?.let { "  ·  air ${app.mizzle.data.aqiLabel(it)}" } ?: ""
         Text(
             "$place  ·  ${c.tempC.roundToInt()}°  ·  feels ${c.feelsLikeC.roundToInt()}°  ·  wind ${c.windMph.roundToInt()} mph$aqi",
             color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.clickable(onClick = onSearch),
         )
+        Outdoors.comparedWithYesterday(b.yesterday, c.tempC, now)?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, color = muted, fontSize = 13.sp)
+        }
         if (saved.isNotEmpty() || viewing != null) {
             Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -313,7 +370,7 @@ private fun Content(
         }
         val stale = System.currentTimeMillis() - b.fetchedAtMillis > 15 * 60_000L
         Text(
-            "Updated ${Instant.ofEpochMilli(b.fetchedAtMillis).atOffset(zone).format(hhmm)}" + if (stale) " · offline, showing saved data" else "",
+            "Updated ${Instant.ofEpochMilli(b.fetchedAtMillis).atOffset(zone).format(hhmm)}" + if (stale) " · offline, showing saved data" else if (refreshing) " · updating…" else "",
             color = if (stale) Color(0xFFFFB300) else muted, fontSize = 12.sp,
         )
 
@@ -335,6 +392,10 @@ private fun Content(
                     val nc = full.within(now, ap.rainMinutes)
                     Spacer(Modifier.height(24.dp))
                     RainCard(nc, Rain.summarise(nc, now), now, zone, ap.rainMinutes)
+                }
+                Section.OUTSIDE -> {
+                    Spacer(Modifier.height(20.dp))
+                    OutsideCard(b, now, zone, sweary)
                 }
                 Section.WARNINGS -> if (b.warnings.isNotEmpty()) {
                     Spacer(Modifier.height(20.dp))
@@ -372,6 +433,50 @@ private fun Content(
         Spacer(Modifier.height(24.dp))
     }
 }
+
+@Composable
+private fun OutsideCard(b: WeatherBundle, now: Long, zone: ZoneOffset, sweary: Boolean) {
+    val time = { t: Long -> Instant.ofEpochMilli(t).atOffset(zone).format(hhmm) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val rows = remember(b, now, sweary) {
+        listOfNotNull(
+            "Washing line" to Outdoors.washingText(Outdoors.washing(b.forecast, b.nowcast, now), sweary, now, time),
+            Outdoors.bestOuting(b.forecast, b.nowcast, now)?.let { "Best time to go out" to Outdoors.outingText(it, sweary, time) },
+        )
+    }
+    Card {
+        rows.forEachIndexed { i, (title, text) ->
+            if (i > 0) Spacer(Modifier.height(14.dp))
+            Text(title, fontSize = 12.sp, color = muted)
+            Text(text.first, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(text.second, fontSize = 13.sp, color = muted)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SayingSheet(
+    line: Line, accent: Color, loved: Boolean,
+    onLove: (Boolean) -> Unit, onBan: (String) -> Unit, onShare: () -> Unit, onClose: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+            Text(accentText(line.headline, accent), fontSize = 24.sp, lineHeight = 27.sp, fontWeight = FontWeight.Black)
+            Spacer(Modifier.height(12.dp))
+            val row = @Composable { label: String, onClick: () -> Unit ->
+                Text(label, Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp), fontSize = 16.sp)
+            }
+            row(if (loved) "Remove from favourites" else "Favourite: show it more often") { onLove(!loved) }
+            // A scrambled saying can lose just the piece that grates.
+            line.parts.forEach { p -> row("Never show “${templateText(p)}”") { onBan(p) } }
+            row("Share as a picture", onShare)
+        }
+    }
+}
+
+/** An unfilled saying for display in lists: "Rain in … minutes". */
+fun templateText(s: String): String = Copy.plain(s).replace(Regex("""\{\w+\}"""), "…")
 
 @Composable
 private fun Card(content: @Composable () -> Unit) {

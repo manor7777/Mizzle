@@ -26,6 +26,7 @@ object Backup {
         "recent_places_v1" to "s", "saved_places_v1" to "s",
         "ap_theme" to "s", "ap_accent" to "s", "ap_size" to "s", "ap_font" to "s", "ap_sections" to "s",
         "ap_subtitle" to "b", "ap_compact" to "b", "ap_rain_min" to "i", "ap_hours" to "i",
+        "live_rain" to "b", "words_loved_v1" to "ss", "words_banned_v1" to "ss",
     )
 
     private fun skip(name: String) = skipPrefixes.any { name.startsWith(it) }

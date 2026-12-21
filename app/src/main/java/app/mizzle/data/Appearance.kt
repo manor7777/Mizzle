@@ -26,6 +26,7 @@ enum class HeadlineFont(val label: String) { SANS("Sans"), SERIF("Serif"), MONO(
 
 enum class Section(val label: String) {
     RAIN("Rain chart"),
+    OUTSIDE("Washing line and best time out"),
     WARNINGS("Met Office warnings"),
     HOURLY("Hourly forecast"),
     DAILY("7-day forecast"),
@@ -61,14 +62,20 @@ private val SECTIONS = stringPreferencesKey("ap_sections")
 private inline fun <reified T : Enum<T>> parse(v: String?, default: T): T =
     v?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: default
 
-/** "RAIN,!WARNINGS,HOURLY": order, with ! for hidden. Unknown entries dropped, missing ones appended. */
+/** "RAIN,!WARNINGS,HOURLY": order, with ! for hidden. Unknown entries dropped; missing ones appended (the washing line goes under the rain chart). */
 fun parseSections(s: String?): List<Pair<Section, Boolean>> {
     if (s.isNullOrBlank()) return Section.values().map { it to true }
     val parsed = s.split(",").mapNotNull { raw ->
         val hidden = raw.startsWith("!")
         runCatching { Section.valueOf(raw.removePrefix("!")) }.getOrNull()?.let { it to !hidden }
     }.distinctBy { it.first }
-    return parsed + Section.values().filter { sec -> parsed.none { it.first == sec } }.map { it to true }
+    val out = (parsed + Section.values().filter { sec -> parsed.none { it.first == sec } }.map { it to true }).toMutableList()
+    if (parsed.none { it.first == Section.OUTSIDE }) {
+        val card = out.first { it.first == Section.OUTSIDE }
+        out.remove(card)
+        out.add(out.indexOfFirst { it.first == Section.RAIN } + 1, card)
+    }
+    return out
 }
 
 fun encodeSections(list: List<Pair<Section, Boolean>>) =

@@ -24,6 +24,12 @@ object Keys {
     val PLACE = stringPreferencesKey("place")
     val AREA = stringPreferencesKey("area")
 
+    /** The ongoing notification that counts down to rain starting or stopping. */
+    val LIVE_RAIN = booleanPreferencesKey("live_rain")
+
+    /** "STATE:millis" of the last countdown swiped away, so it isn't put straight back. */
+    val LIVE_DISMISSED = stringPreferencesKey("w_live_dismissed")
+
     val SEEN_WARNINGS = stringSetPreferencesKey("seen_warnings")
 
     /** When a widget tap started a refresh (millis); absent when idle. Treated as stale after [WIDGET_REFRESH_TIMEOUT_MS]. */
@@ -41,6 +47,8 @@ data class Settings(
     val lon: Double?,
     val place: String?,
     val area: String?,
+    val liveRain: Boolean = true,
+    val words: Words = Words(),
 )
 
 private fun Preferences.toSettings() = Settings(
@@ -51,6 +59,12 @@ private fun Preferences.toSettings() = Settings(
     lon = this[Keys.LON],
     place = this[Keys.PLACE],
     area = this[Keys.AREA],
+    liveRain = this[Keys.LIVE_RAIN] ?: true,
+    words = Words(
+        shuffle = this[WordKeys.SHUFFLE] ?: 0L,
+        loved = this[WordKeys.LOVED].orEmpty(),
+        banned = this[WordKeys.BANNED].orEmpty(),
+    ),
 )
 
 fun Context.settingsFlow(): Flow<Settings> = dataStore.data.map { it.toSettings() }

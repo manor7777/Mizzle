@@ -31,6 +31,8 @@ class HttpPolicy(val maxTtlMs: Long = Long.MAX_VALUE, val cacheOnly: Boolean = f
     companion object Key : CoroutineContext.Key<HttpPolicy>
     /** Time of the oldest cached answer used because the network failed (0 = none). */
     val staleSince = AtomicLong(0)
+    /** Set once any answer has come over the network. */
+    @Volatile var usedNetwork = false
     /** The last network error that forced a cached answer or a failure, for the background log. */
     @Volatile var lastError: String? = null
     fun noteStale(t: Long) { staleSince.updateAndGet { if (it == 0L || t < it) t else it } }
@@ -76,6 +78,7 @@ object Http {
         for (attempt in 0..2) {
             try {
                 val body = fetch(url, headers)
+                policy?.usedNetwork = true
                 if (f != null) withContext(Dispatchers.IO) { runCatching { writeAtomically(f, body) } }
                 return body
             } catch (e: CancellationException) {

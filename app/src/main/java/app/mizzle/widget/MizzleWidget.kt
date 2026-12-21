@@ -57,6 +57,7 @@ import app.mizzle.data.HeadlineFont
 import app.mizzle.data.Keys
 import app.mizzle.data.RainState
 import app.mizzle.data.ThemeMode
+import app.mizzle.data.Words
 import app.mizzle.data.appearanceFlow
 import app.mizzle.data.prefs
 import app.mizzle.data.settings
@@ -87,11 +88,11 @@ class MizzleWidget : GlanceAppWidget() {
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
         val cfg = context.widgetConfig(appWidgetId)
         val data = context.widgetData(cfg.locationKey)
-        val sweary = context.settings().sweary
+        val s = context.settings()
         val ap = context.appearanceFlow().first()
         val since = context.prefs()[Keys.WIDGET_REFRESH_SINCE]
         val refreshing = since != null && System.currentTimeMillis() - since in 0 until app.mizzle.data.WIDGET_REFRESH_TIMEOUT_MS
-        provideContent { WidgetContent(cfg, data, sweary, ap, refreshing) }
+        provideContent { WidgetContent(cfg, data, s.sweary, s.words, ap, refreshing) }
     }
 }
 
@@ -172,7 +173,7 @@ private fun headlineFamily(f: HeadlineFont) = when (f) {
 }
 
 @Composable
-private fun WidgetContent(cfg: WidgetConfig, d: WidgetData?, sweary: Boolean, ap: Appearance, refreshing: Boolean) {
+private fun WidgetContent(cfg: WidgetConfig, d: WidgetData?, sweary: Boolean, words: Words, ap: Appearance, refreshing: Boolean) {
     val size = LocalSize.current
     val w = size.width.value
     val h = size.height.value
@@ -208,7 +209,7 @@ private fun WidgetContent(cfg: WidgetConfig, d: WidgetData?, sweary: Boolean, ap
         }
 
         val minutes = d.rainEventMillis?.let { ((it - now) / 60_000L).toInt().coerceAtLeast(1) }
-        val line = Copy.pick(d.mood, sweary, minutes, d.tempC, d.gustMph, now)
+        val line = Copy.pick(d.mood, sweary, minutes, d.tempC, d.gustMph, now, words)
         val accentColor = when (ap.accent) {
             AccentChoice.WEATHER -> Accents.forMood(d.mood)
             AccentChoice.MONO -> null

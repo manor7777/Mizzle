@@ -17,6 +17,7 @@ class AppearanceTest {
         val parsed = parseSections("HOURLY,!BOGUS,!RAIN")
         assertEquals(Section.HOURLY to true, parsed[0])
         assertEquals(Section.RAIN to false, parsed[1])
+        assertEquals(Section.OUTSIDE to true, parsed[2]) // new cards don't land at the very bottom
         assertEquals(Section.values().size, parsed.size)
     }
 

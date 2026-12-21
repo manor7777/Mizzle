@@ -27,6 +27,16 @@ object OpenMeteo {
         return parseForecast(JSONObject(Http.get(url, 5 * 60_000L)))
     }
 
+    /** Hourly temperatures for the last 24 hours. */
+    suspend fun yesterday(lat: Double, lon: Double): List<Pair<Long, Double>> {
+        val url = "$BASE?latitude=${coord(lat)}&longitude=${coord(lon)}&hourly=temperature_2m" +
+            "&past_hours=25&forecast_hours=1&timezone=auto&timeformat=unixtime"
+        val h = JSONObject(Http.get(url, 2 * 60 * 60_000L)).getJSONObject("hourly")
+        val times = h.getJSONArray("time")
+        val temps = h.getJSONArray("temperature_2m")
+        return (0 until times.length()).mapNotNull { i -> temps.dbl(i)?.let { times.getLong(i) * 1000 to it } }
+    }
+
     suspend fun nowcast(lat: Double, lon: Double): Nowcast {
         val base = "$BASE?latitude=${coord(lat)}&longitude=${coord(lon)}" +
             "&minutely_15=precipitation,snowfall,temperature_2m" +

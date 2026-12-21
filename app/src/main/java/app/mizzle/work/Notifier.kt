@@ -20,6 +20,7 @@ import app.mizzle.data.Line
 object Notifier {
     private const val CHANNEL = "weather_alerts"
     const val SYNC_CHANNEL = "weather_sync"
+    const val LIVE_CHANNEL = "rain_countdown"
 
     fun ensureChannel(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -28,6 +29,12 @@ object Notifier {
         }
         nm.createNotificationChannel(ch)
         nm.createNotificationChannel(NotificationChannel(SYNC_CHANNEL, "Background checks", NotificationManager.IMPORTANCE_MIN))
+        nm.createNotificationChannel(
+            NotificationChannel(LIVE_CHANNEL, "Rain countdown", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "A silent countdown to rain starting or stopping"
+                setShowBadge(false)
+            },
+        )
     }
 
     fun canNotify(ctx: Context): Boolean =

@@ -30,8 +30,13 @@ import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import app.mizzle.data.editPrefs
 import app.mizzle.data.settings
+import app.mizzle.data.setBanned
+import app.mizzle.data.setLoved
 import app.mizzle.data.settingsFlow
+import app.mizzle.data.shuffleWords
+import app.mizzle.widget.WidgetRefresher
 import app.mizzle.widget.WidgetUpdater
+import app.mizzle.work.LiveRain
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -40,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -48,6 +54,8 @@ sealed interface UiState {
     data class Error(val message: String) : UiState
     data class Ready(val bundle: WeatherBundle) : UiState
 }
+
+const val REFRESHING = "REFRESHING"
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
@@ -93,6 +101,60 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** A refresh asked for while one was running: run once more when it finishes (e.g. a new API key). */
     private var followUp = false
     private var followUpForce = false
+
+    /** What the pull panel says while it rests open, or null when closed. */
+    private val _pull = MutableStateFlow<String?>(null)
+    val pull: StateFlow<String?> = _pull.asStateFlow()
+
+    /** Pull to refresh: new words straight away (at most once a minute), new weather, then how it went. */
+    fun pullRefresh() {
+        if (_pull.value != null) return
+        _pull.value = REFRESHING
+        viewModelScope.launch {
+            try {
+                val started = System.currentTimeMillis()
+                attempt { ctx.shuffleWords(started) }
+                refresh(force = true)
+                _refreshing.first { !it }
+                // The widget shows the same words, even if the weather didn't load or belongs to another place.
+                launch { WidgetRefresher.redraw(ctx) }
+                // Long enough to read.
+                delay((700 - (System.currentTimeMillis() - started)).coerceAtLeast(0))
+                val b = (_state.value as? UiState.Ready)?.bundle
+                _pull.value = when {
+                    b == null || _transientError.value != null -> "NO CONNECTION"
+                    System.currentTimeMillis() - b.fetchedAtMillis > 3 * 60_000L -> "OFFLINE, SAVED WEATHER"
+                    b.fromNetwork -> "UPDATED"
+                    else -> "UP TO DATE"
+                }
+                delay(900)
+            } finally {
+                _pull.value = null
+            }
+        }
+    }
+
+    fun setLoved(key: String, on: Boolean) = changeWords { ctx.setLoved(key, on) }
+
+    fun setBanned(part: String, on: Boolean) = changeWords { ctx.setBanned(part, on) }
+
+    private fun changeWords(block: suspend () -> Unit) {
+        viewModelScope.launch { block(); WidgetRefresher.redraw(ctx) }
+    }
+
+    fun setLiveRain(on: Boolean) {
+        viewModelScope.launch {
+            ctx.editPrefs { it[Keys.LIVE_RAIN] = on }
+            updateLiveRain()
+        }
+    }
+
+    /** Shows or hides the countdown now rather than at the next check. Only for home weather. */
+    private suspend fun updateLiveRain() {
+        val s = ctx.settings()
+        if (!s.alerts || !s.liveRain) LiveRain.cancel(ctx)
+        else if (_viewing.value == null) (state.value as? UiState.Ready)?.let { WidgetUpdater.update(ctx, it.bundle, s) }
+    }
 
     fun refreshIfStale() {
         if (System.currentTimeMillis() - lastLoaded > 10 * 60_000L && !_refreshing.value) refresh()
@@ -242,6 +304,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setAlerts(enabled: Boolean) {
-        viewModelScope.launch { ctx.editPrefs { it[Keys.ALERTS] = enabled } }
+        viewModelScope.launch { ctx.editPrefs { it[Keys.ALERTS] = enabled }; updateLiveRain() }
     }
 }

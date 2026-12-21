@@ -120,6 +120,15 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit, 
             Spacer(Modifier.width(12.dp))
             Switch(checked = s.alerts, onCheckedChange = { vm.setAlerts(it) })
         }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Rain countdown: a silent notification that counts down to rain starting or stopping. Swipe it away to hide it for that spell.",
+                Modifier.weight(1f), color = muted, fontSize = 14.sp,
+            )
+            Spacer(Modifier.width(12.dp))
+            Switch(checked = s.liveRain && s.alerts, enabled = s.alerts, onCheckedChange = { vm.setLiveRain(it) })
+        }
         if (!canNotify && Build.VERSION.SDK_INT >= 33) {
             Spacer(Modifier.height(8.dp))
             Button(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications") }
@@ -132,6 +141,17 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit, 
                 Notifier.show(ctx, 999, Copy.alert(Copy.AlertKind.TEST, s.sweary, emptyMap(), System.currentTimeMillis()))
             }) { Text("Send a test alert") }
         }
+
+        Spacer(Modifier.height(24.dp)); HorizontalDivider(); Spacer(Modifier.height(24.dp))
+
+        Text("Sayings", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Press and hold the headline to favourite it, ban it or share it. Pull the main screen down for new words, up to once a minute.",
+            color = muted, fontSize = 14.sp,
+        )
+        SayingList("Favourites", s.words.loved.sorted(), { app.mizzle.data.Words.headlineOf(it) }) { vm.setLoved(it, false) }
+        SayingList("Banned", s.words.banned.sorted(), { it }) { vm.setBanned(it, false) }
 
         Spacer(Modifier.height(24.dp)); HorizontalDivider(); Spacer(Modifier.height(24.dp))
 
@@ -236,7 +256,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit, 
         Text("Back up and restore", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         Text(
-            "Saves everything to a file: your Tomorrow.io key, appearance, alerts, custom alerts and saved places. " +
+            "Saves everything to a file: your Tomorrow.io key, appearance, alerts, custom alerts, saved places and sayings. " +
                 "The file includes your API key, so keep it private.",
             color = muted, fontSize = 14.sp,
         )
@@ -259,6 +279,19 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onAlerts: () -> Unit, 
             color = muted, fontSize = 13.sp,
         )
         Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun SayingList(title: String, items: List<String>, text: (String) -> String, onRemove: (String) -> Unit) {
+    if (items.isEmpty()) return
+    Spacer(Modifier.height(12.dp))
+    Text("$title (${items.size})", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    items.forEach { item ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(templateText(text(item)), Modifier.weight(1f), fontSize = 14.sp)
+            androidx.compose.material3.TextButton(onClick = { onRemove(item) }) { Text("Remove") }
+        }
     }
 }
 

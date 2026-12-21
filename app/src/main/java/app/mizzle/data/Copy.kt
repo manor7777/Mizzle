@@ -7,7 +7,14 @@ import kotlin.random.Random
  * Headlines. Wrap the accent word in *asterisks*; the UI colours it.
  * Placeholders: {m} minutes, {t} temperature, {g} gust mph.
  */
-data class Line(val headline: String, val sub: String)
+data class Line(
+    val headline: String,
+    val sub: String,
+    /** The pieces the headline was built from (unfilled), so each can be banned. */
+    val parts: List<String> = listOf(headline),
+    /** The line before {placeholders} were filled in. */
+    val template: Line? = null,
+)
 
 private fun l(h: String, s: String) = Line(h, s)
 
@@ -574,38 +581,63 @@ object Copy {
         ),
     )
 
-    /** Picks a line that stays stable for the hour, so it doesn't change on every refresh. */
-    /** Headlines change every half hour. */
+    /** Headlines change every half hour, and whenever [Words.shuffle] goes up. */
     private const val SLOT_MS = 30 * 60_000L
 
-    fun pick(mood: Mood, sweary: Boolean, minutes: Int?, tempC: Double, gustMph: Double, nowMillis: Long): Line {
-        val base = if (sweary) swearyLines[mood].orEmpty() + extraSweary[mood].orEmpty()
-        else clean[mood].orEmpty() + extraClean[mood].orEmpty()
-        val cores = Combos.cores[mood].orEmpty()
-        val tails = if (sweary) Combos.sweary else Combos.clean
-        val slot = Math.floorDiv(nowMillis, SLOT_MS)
+    fun pick(
+        mood: Mood, sweary: Boolean, minutes: Int?, tempC: Double, gustMph: Double, nowMillis: Long, words: Words = Words(),
+    ): Line {
+        fun <T> allowed(list: List<T>, text: (T) -> String) = list.filter { text(it) !in words.banned }.ifEmpty { list }
+        val base = if (sweary) swearyLines[mood].orEmpty() + extraSweary[mood].orEmpty() + MoreLines.sweary[mood].orEmpty()
+        else clean[mood].orEmpty() + extraClean[mood].orEmpty() + MoreLines.clean[mood].orEmpty()
         val salt = mood.ordinal * 7L + if (sweary) 3 else 0
-        val pool = base.ifEmpty { clean.getValue(Mood.MEH) }
-        fun raw(n: Long) = lineFor(n, salt, pool, cores, tails)
+        val decks = Decks(
+            base = allowed(base) { it.headline },
+            cores = allowed((Combos.cores[mood].orEmpty() + MoreLines.cores[mood].orEmpty()).distinct()) { it },
+            starts = allowed(if (sweary) MoreLines.swearyStarts else MoreLines.cleanStarts) { it },
+            tails = allowed(if (sweary) Combos.sweary else Combos.clean) { it },
+            subs = (base.map { it.sub } + if (sweary) MoreLines.swearySubs else MoreLines.cleanSubs).distinct(),
+            loved = words.favourites(mood, sweary),
+        )
+        val slot = Math.floorDiv(nowMillis, SLOT_MS) + words.shuffle
+        fun raw(n: Long) = lineFor(n, salt, decks)
         // A hand-written line can match a combo word for word; re-deal rather than show it twice running.
         fun shown(n: Long): Line { val l = raw(n); return if (l.headline == raw(n - 1).headline) raw(n + 104_729) else l }
         var chosen = shown(slot)
         if (chosen.headline == shown(slot - 1).headline) chosen = raw(slot + 209_459)
-        return Line(fill(chosen.headline, minutes, tempC, gustMph), fill(chosen.sub, minutes, tempC, gustMph))
+        return Line(
+            fill(chosen.headline, minutes, tempC, gustMph), fill(chosen.sub, minutes, tempC, gustMph),
+            parts = chosen.parts, template = chosen,
+        )
     }
 
+    private class Decks(
+        val base: List<Line>, val cores: List<String>, val starts: List<String>, val tails: List<String>,
+        val subs: List<String>, val loved: List<Line>,
+    )
+
+    /** Longest headline that may still have an ending added to its start. */
+    private const val MAX_THREE_PART = 46
+
     /**
-     * Roughly 40% hand-written lines, 60% opener + ending combos.
+     * Roughly a third each of hand-written lines, opener + ending, and start + opener (+ ending if it's short).
+     * Every fourth slot goes to a favourite, if there are any for this weather.
      * Each part is dealt from its own shuffled deck, so no line, opener, ending or subtitle
      * comes round again until the rest of its pool has had a turn.
      */
-    private fun lineFor(slot: Long, salt: Long, base: List<Line>, cores: List<String>, tails: List<String>): Line {
-        val handWritten = cores.isEmpty() || Math.floorMod(mix(slot * 0x9E37 + salt), 100L) < 40
-        if (handWritten) return deal(base, slot, salt * 11 + 1)
-        val core = deal(cores, slot, salt * 11 + 2)
-        val tail = deal(tails, slot, salt * 11 + 3)
-        val sub = deal(base.map { it.sub }, slot, salt * 11 + 4)
-        return Line(if (tail.isEmpty()) core else "$core $tail", sub)
+    private fun lineFor(slot: Long, salt: Long, d: Decks): Line {
+        if (d.loved.isNotEmpty() && Math.floorMod(slot, 4L) == 1L) return deal(d.loved, Math.floorDiv(slot, 4L), salt * 11 + 5)
+        val roll = Math.floorMod(mix(slot * 0x9E37 + salt), 100L)
+        if (d.cores.isEmpty() || roll < 34) return deal(d.base, slot, salt * 11 + 1)
+        val core = deal(d.cores, slot, salt * 11 + 2)
+        val tail = deal(d.tails, slot, salt * 11 + 3)
+        val sub = deal(d.subs, slot, salt * 11 + 4)
+        val parts = if (roll < 67) listOf(core, tail) else {
+            val start = deal(d.starts, slot, salt * 11 + 6)
+            listOf(start, core) + if (start.length + core.length + tail.length <= MAX_THREE_PART) listOf(tail) else emptyList()
+        }.filter { it.isNotEmpty() }
+        val said = parts.filter { it.isNotEmpty() }
+        return Line(said.joinToString(" "), sub, said)
     }
 
     /** The [slot]th card of an endless run of shuffled decks; a new deck never starts with the card the last one ended on. */
@@ -648,30 +680,95 @@ object Copy {
     }
 
     private val alertClean: Map<AlertKind, List<Line>> = mapOf(
-        AlertKind.DAILY to listOf(l("Today: {max}° / {min}°", "{summary}")),
-        AlertKind.RAIN to listOf(l("Rain in {m} min", "{i} rain from about {time}.")),
-        AlertKind.SNOW to listOf(l("Snow in {m} min", "Snow from about {time}.")),
-        AlertKind.THUNDER to listOf(l("Thunderstorms nearby", "Storms possible around {time}. Stay off the golf course.")),
-        AlertKind.UMBRELLA to listOf(l("Take an umbrella", "{p}% chance of rain today, most likely around {time}.")),
-        AlertKind.FROST to listOf(l("Frost tonight: {t}°", "The car will need scraping.")),
-        AlertKind.FREEZING_DAY to listOf(l("Freezing all day: {t}°", "It won't get above freezing. Layers.")),
-        AlertKind.WIND to listOf(l("Gusts up to {g} mph", "Around {time}. Bring the bins in.")),
-        AlertKind.HOT_DAY to listOf(l("Hot one today: {t}°", "Sun cream and water.")),
-        AlertKind.HEATWAVE to listOf(l("Heatwave from {day}", "{n} days in a row at {t}° or more. Fans at the ready.")),
-        AlertKind.SUNSCREEN to listOf(l("UV {uv} today", "Sun cream on, especially around {time}.")),
-        AlertKind.AIR to listOf(l("Air quality: {label}", "AQI {aqi} around {time}. Take it easy outdoors if you're sensitive.")),
-        AlertKind.SNOW_DAY to listOf(l("Snow tomorrow: {cm} cm", "Might settle. Check before travelling.")),
-        AlertKind.WARNING to listOf(l("{title}", "{body}")),
+        AlertKind.DAILY to listOf(
+            l("Today: {max}° / {min}°", "{summary}"),
+            l("Morning. {max}° today, down to {min}°", "{summary}"),
+            l("Your forecast: {max}° / {min}°", "{summary}"),
+            l("Here's today: high of {max}°, low of {min}°", "{summary}"),
+        ),
+        AlertKind.RAIN to listOf(
+            l("Rain in {m} min", "{i} rain from about {time}."),
+            l("Washing in. Rain in {m} min", "{i} rain from about {time}."),
+            l("Brolly time: {m} min", "{i} rain from about {time}."),
+            l("It's about to rain", "{i} rain in {m} min, from about {time}."),
+            l("{m} minutes of dry left", "{i} rain after that, from about {time}."),
+        ),
+        AlertKind.SNOW to listOf(
+            l("Snow in {m} min", "Snow from about {time}."),
+            l("Flakes on the way: {m} min", "Starting around {time}. Gloves at the ready."),
+            l("It's about to snow", "{m} min to go, from about {time}. Mind the roads."),
+        ),
+        AlertKind.THUNDER to listOf(
+            l("Thunderstorms nearby", "Storms possible around {time}. Stay off the golf course."),
+            l("Rumbles on the way", "Thunderstorms possible around {time}. Unplug the telly."),
+            l("Storms around {time}", "Best watched from indoors."),
+        ),
+        AlertKind.UMBRELLA to listOf(
+            l("Take an umbrella", "{p}% chance of rain today, most likely around {time}."),
+            l("Brolly by the door", "{p}% chance of rain, probably around {time}."),
+            l("You'll want a coat with a hood", "{p}% chance of rain today, around {time}."),
+        ),
+        AlertKind.FROST to listOf(
+            l("Frost tonight: {t}°", "The car will need scraping."),
+            l("Down to {t}° tonight", "Find the scraper and bring the plants in."),
+            l("A frosty one tonight: {t}°", "Allow five more minutes in the morning."),
+        ),
+        AlertKind.FREEZING_DAY to listOf(
+            l("Freezing all day: {t}°", "It won't get above freezing. Layers."),
+            l("Below zero all day: {t}°", "Hat, scarf, gloves, and mind the pavements."),
+            l("{t}° at best today", "A thermals sort of day."),
+        ),
+        AlertKind.WIND to listOf(
+            l("Gusts up to {g} mph", "Around {time}. Bring the bins in."),
+            l("Hold on to your hat: {g} mph", "Strongest around {time}."),
+            l("Blowy later: {g} mph gusts", "Around {time}. Check the trampoline."),
+        ),
+        AlertKind.HOT_DAY to listOf(
+            l("Hot one today: {t}°", "Sun cream and water."),
+            l("{t}° today", "Curtains shut, windows open later, ice lolly now."),
+            l("Phew. {t}° today", "Find some shade and drink plenty."),
+        ),
+        AlertKind.HEATWAVE to listOf(
+            l("Heatwave from {day}", "{n} days in a row at {t}° or more. Fans at the ready."),
+            l("Hot spell coming on {day}", "{n} days at {t}° or more. Stock up on ice."),
+            l("{n} hot days from {day}", "{t}° or more each day. Look in on the neighbours."),
+        ),
+        AlertKind.SUNSCREEN to listOf(
+            l("UV {uv} today", "Sun cream on, especially around {time}."),
+            l("Sun cream day: UV {uv}", "Strongest around {time}. Don't forget your ears."),
+            l("Strong sun today: UV {uv}", "Hat and shade around {time}."),
+        ),
+        AlertKind.AIR to listOf(
+            l("Air quality: {label}", "AQI {aqi} around {time}. Take it easy outdoors if you're sensitive."),
+            l("The air's {label} today", "AQI {aqi} around {time}. Maybe save the run for later."),
+        ),
+        AlertKind.SNOW_DAY to listOf(
+            l("Snow tomorrow: {cm} cm", "Might settle. Check before travelling."),
+            l("{cm} cm of snow due tomorrow", "Find the sledge, and check the trains."),
+            l("Wake up to snow? {cm} cm tomorrow", "It might settle. Leave extra time."),
+        ),
+        AlertKind.WARNING to listOf(
+            l("{title}", "{body}"),
+            l("Heads up: {title}", "{body}"),
+        ),
         AlertKind.RAIN_STOP to listOf(
             l("Rain stops in {m} min", "Should be dry from about {time}."),
             l("Dry soon", "The rain should ease off around {time}."),
+            l("Nearly over: {m} min", "Dry from about {time}."),
+            l("Hold on, it's clearing", "Rain should stop in {m} min, around {time}."),
         ),
         AlertKind.POLLEN to listOf(
             l("Pollen: {level}", "{type} pollen is {level} around {time}. Antihistamines, maybe."),
             l("Hay fever alert", "{level} {type} pollen today."),
+            l("Tissues at the ready", "{level} {type} pollen around {time}."),
         ),
-        AlertKind.CUSTOM to listOf(l("{name}", "{detail}")),
-        AlertKind.TEST to listOf(l("Mizzle alerts are on", "You'll hear from me when the weather does something.")),
+        AlertKind.CUSTOM to listOf(
+            l("{name}", "{detail}"),
+        ),
+        AlertKind.TEST to listOf(
+            l("Mizzle alerts are on", "You'll hear from me when the weather does something."),
+            l("Testing, testing", "Alerts are working. The sky has my full attention."),
+        ),
     )
 
     private val alertSweary: Map<AlertKind, List<Line>> = mapOf(

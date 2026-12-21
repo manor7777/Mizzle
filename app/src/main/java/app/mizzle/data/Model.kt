@@ -119,7 +119,12 @@ data class WeatherBundle(
     val warnings: List<Warning>,
     val fetchedAtMillis: Long,
     val air: AirQuality? = null,
+    /** (epoch millis, temperature) for the last day, to compare with now. */
+    val yesterday: List<Pair<Long, Double>> = emptyList(),
 ) {
+    /** False when every answer came from a recent cache. */
+    @Volatile var fromNetwork: Boolean = true
+
     /** The network error behind an old-cache answer, if there was one (for the background log). */
     @Volatile var lastError: String? = null
 }

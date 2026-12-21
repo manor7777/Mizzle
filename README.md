@@ -61,9 +61,22 @@ Every alert has its own on/off switch, time and threshold.
 
 Mizzle checks the weather about every 15 minutes, even while the phone is asleep. If a timed alert is missed (say the phone was off), it still arrives up to 4 hours late, even if that runs past midnight, and never twice.
 
+**Rain countdown:** a silent notification that ticks down to rain starting or stopping. Swipe it away and it stays away for that spell.
+
+### 🧺 Is it worth going out?
+- **Washing line verdict**: when to hang it out and how long you've got, from rain, wind and humidity.
+- **Best time to go out**: the driest, mildest two hours left today.
+- **Compared with yesterday**: "4° colder than this time yesterday".
+
+### 💬 Headlines with opinions
+- Thousands of scrambled sayings that change every half hour.
+- **Pull down to refresh** the weather and the words.
+- **Press and hold** a headline to favourite it, ban it or share it as a picture.
+
 ### 📱 A widget that fits anywhere
 - **Fully resizable**: from a tiny icon-and-temperature to a full dashboard with rain bars, hourly and daily forecasts.
 - **Per-widget settings**: location, theme (including transparent and a starry nebula), opacity, text size and what to show.
+- **Live icon widget**: a 1×1 widget that looks like an app icon and shows the weather and temperature.
 - **Tap to open, or tap to refresh**: your choice.
 - **Refreshes more often when rain is due**: every few minutes when it's about to start or stop.
 
